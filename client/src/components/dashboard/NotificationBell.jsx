@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import toast from 'react-hot-toast'
+import api from '../../services/api'
+import Badge from '../ui/Badge'
+
+const categoryColors = {
+  timetable: 'blue',
+  syllabus: 'purple',
+  leave: 'yellow',
+  room: 'red',
+  system: 'slate',
+}
+
+function formatRelativeTime(value) {
+  if (!value) return ''
+  const diffMs = Date.now() - new Date(value).getTime()
+  const mins = Math.floor(diffMs / 60000)
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  return `${days}d ago`
+}
+
+function NotificationBell() {
+  const [open, setOpen] = useState(false)
+  const [notifications, setNotifications] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [markingAll, setMarkingAll] = useState(false)
+  const containerRef = useRef(null)
+  const navigate = useNavigate()
+
+  async function refreshNotifications() {
+    try {
+      const { data } = await api.get('/notifications')
+      setNotifications(data.notifications || [])
+      setUnreadCount(Number(data.unreadCount || 0))
+    } catch {
+      // Keep quiet on background polling failures.
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+
+    function loadInitial() {
+      api.get('/notifications')
+        .then(({ data }) => {
+          if (!active) return
+          setNotifications(data.notifications || [])
+          setUnreadCount(Number(data.unreadCount || 0))
+        })
+        .catch(() => {})
+    }
+
+    loadInitial()
+    const timer = setInterval(loadInitial, 60000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    function handleOutsideClick(event) {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+    if (open) {
+      document.addEventListener('mousedown', handleOutsideClick)
+    }
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [open])
+
+  function toggleDropdown() {
+    const nextOpen = !open
+    setOpen(nextOpen)
+    if (nextOpen) {
+      refreshNotifications()
+    }
+  }
+
+  async function handleSelectNotification(item) {
+    if (!item.isRead) {
+      try {
+        await api.patch(`/notifications/${item._id}/read`)
+        setNotifications((cur) =>
+          cur.map((row) => (row._id === item._id ? { ...row, isRead: true } : row)),
+        )
+        setUnreadCount((count) => Math.max(0, count - 1))
+      } catch {
+        // Proceed with navigation even if read marker fails transiently.
+      }
+    }
+
+    setOpen(false)
+    if (item.linkPath) {
+      navigate(item.linkPath)
+    }
+  }
+
+  async function handleMarkAllRead() {
+    setMarkingAll(true)
+    try {
+      await api.patch('/notifications/read-all')
+      setNotifications((cur) => cur.map((row) => ({ ...row, isRead: true })))
+      setUnreadCount(0)
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to mark notifications as read.')
+    } finally {
+      setMarkingAll(false)
+    }
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-label={`Notifications (${unreadCount} unread)`}
+        onClick={toggleDropdown}
+        className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-slate-300 dark:hover:border-blue-500/40 dark:hover:bg-[#22252c] dark:hover:text-blue-300"
+      >
+        <svg
+          aria-hidden="true"
+          className="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.9"
+          viewBox="0 0 24 24"
+        >
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        {unreadCount > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-96 dark:border-[#242730] dark:bg-[#13151a]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-[#242730]">
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-[#f1f3f6]">Notifications</p>
+              <p className="text-[11px] text-slate-500 dark:text-[#8a919e]">
+                {unreadCount} unread update{unreadCount === 1 ? '' : 's'}
+              </p>
+            </div>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                disabled={markingAll}
+                onClick={handleMarkAllRead}
+                className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50 dark:text-blue-400"
+              >
+                {markingAll ? 'Updating...' : 'Mark all read'}
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-[#20232c]">
+            {notifications.length > 0 ? (
+              notifications.map((item) => (
+                <button
+                  key={item._id}
+                  type="button"
+                  onClick={() => handleSelectNotification(item)}
+                  className={`block w-full px-4 py-3 text-left transition hover:bg-slate-50 dark:hover:bg-[#1a1d24] ${
+                    !item.isRead ? 'bg-blue-50/40 dark:bg-blue-500/5' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge color={categoryColors[item.category] || 'slate'}>
+                      {item.category}
+                    </Badge>
+                    <span className="text-[11px] text-slate-400 dark:text-[#6b7280]">
+                      {formatRelativeTime(item.createdAt)}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-sm font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                    {!item.isRead && (
+                      <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-blue-600 align-middle" />
+                    )}
+                    {item.title}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-[#a1a8b5]">
+                    {item.message}
+                  </p>
+                </button>
+              ))
+            ) : (
+              <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-[#8a919e]">
+                You are all caught up. Schedule, leave, and syllabus updates will appear here.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default NotificationBell
