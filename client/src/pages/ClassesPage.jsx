@@ -222,7 +222,7 @@ function ClassesPage() {
               : 'Program classes and their semester-specific subjects.'}
           </p>
         </div>
-        {canManage && <Button onClick={openCreate}>Add Class</Button>}
+        {canManage && <Button className="w-full sm:w-auto" onClick={openCreate}>Add Class</Button>}
       </div>
 
       <Card className="grid gap-4 sm:grid-cols-2">
@@ -274,7 +274,7 @@ function ClassesPage() {
         />
       ) : filteredClasses.length ? (
         <Card className="overflow-hidden p-0">
-          <Table columns={columns} rows={filteredClasses} getRowKey={(item) => item._id} />
+          <Table borderless columns={columns} rows={filteredClasses} getRowKey={(item) => item._id} />
         </Card>
       ) : (
         <EmptyState

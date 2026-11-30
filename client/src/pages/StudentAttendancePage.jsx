@@ -32,9 +32,9 @@ function formatDate(value) {
 
 function AttendanceMetric({ label, value, highlight = false }) {
   return (
-    <Card className="min-h-36 shadow-[0_8px_24px_rgba(15,23,42,0.07)]">
-      <p className="text-sm font-medium text-slate-500 dark:text-[#8a919e]">{label}</p>
-      <p className={`mt-3 text-3xl font-extrabold tracking-tight ${highlight ? 'text-emerald-500 dark:text-emerald-400' : 'text-slate-950 dark:text-white'}`}>
+    <Card className="min-h-28 p-3.5 shadow-[0_8px_24px_rgba(15,23,42,0.07)] sm:min-h-32 sm:p-5">
+      <p className="text-xs font-medium text-slate-500 sm:text-sm dark:text-[#8a919e]">{label}</p>
+      <p className={`mt-2 text-2xl font-extrabold tracking-tight sm:mt-3 sm:text-3xl ${highlight ? 'text-emerald-500 dark:text-emerald-400' : 'text-slate-950 dark:text-white'}`}>
         {value}
       </p>
     </Card>
@@ -186,15 +186,15 @@ function StudentAttendancePage() {
     {
       key: 'date',
       label: 'Date',
-      render: (item) => <span className="font-semibold text-slate-800">{formatDate(item.date)}</span>,
+      render: (item) => <span className="font-semibold text-slate-800 dark:text-[#f1f3f6]">{formatDate(item.date)}</span>,
     },
     {
       key: 'subject',
       label: 'Subject',
       render: (item) => (
         <div>
-          <p className="font-medium text-slate-800">{item.subject?.name || '—'}</p>
-          <p className="mt-1 text-xs text-slate-500">{item.subject?.code || '—'}</p>
+          <p className="font-medium text-slate-800 dark:text-[#f1f3f6]">{item.subject?.name || '—'}</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-[#8a919e]">{item.subject?.code || '—'}</p>
         </div>
       ),
     },
@@ -217,11 +217,11 @@ function StudentAttendancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-slate-950">My Attendance</h1>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <h1 className="text-2xl font-bold text-slate-950 dark:text-white">My Attendance</h1>
         <label className="sr-only" htmlFor="attendance-semester">Attendance semester</label>
         <select
-          className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+          className="min-h-[2.625rem] w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-semibold text-slate-700 shadow-sm outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100 sm:w-auto sm:text-sm dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
           id="attendance-semester"
           value={selectedSemester}
           onChange={(event) => setSemester(event.target.value)}
@@ -235,7 +235,7 @@ function StudentAttendancePage() {
         </select>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <AttendanceMetric label="Total Classes" value={totals.total} />
         <AttendanceMetric label="Present" value={totals.present} />
         <AttendanceMetric label="Absent" value={totals.absent} />
@@ -245,7 +245,7 @@ function StudentAttendancePage() {
       <Card className="overflow-hidden p-0">
         <div
           aria-label="Attendance views"
-          className="flex flex-wrap gap-2 border-b border-slate-200 bg-slate-50 p-4 dark:border-[#242730] dark:bg-[#101216]"
+          className="flex flex-wrap gap-2 border-b border-slate-200 bg-slate-50 p-3 sm:p-4 dark:border-[#242730] dark:bg-[#101216]"
           role="tablist"
         >
           {[
@@ -254,7 +254,7 @@ function StudentAttendancePage() {
           ].map(([tab, label]) => (
             <button
               aria-selected={activeTab === tab}
-              className={`rounded-xl px-4 py-3 text-sm font-semibold transition ${
+              className={`flex-1 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition sm:flex-none sm:px-4 sm:py-3 sm:text-sm ${
                 activeTab === tab
                   ? 'bg-indigo-500 text-white shadow-md shadow-indigo-500/20'
                   : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-[#8a919e] dark:hover:bg-[#181b22] dark:hover:text-[#f1f3f6]'
@@ -279,6 +279,7 @@ function StudentAttendancePage() {
                 </p>
               </div>
               <Table
+                stickyFirstCol
                 columns={subjectColumns}
                 rows={subjectRows}
                 getRowKey={(item) => item.subject?._id || item.subject?.code || item.subject?.name}

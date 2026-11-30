@@ -26,7 +26,19 @@ function App() {
   return (
     <MotionConfig reducedMotion="user" transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}>
       <ScrollToTop />
-      <Toaster position="top-right" />
+      <Toaster
+        position="top-right"
+        containerStyle={{
+          top: 'max(1rem, env(safe-area-inset-top))',
+          right: 'max(1rem, env(safe-area-inset-right))',
+          left: 'max(1rem, env(safe-area-inset-left))',
+        }}
+        toastOptions={{
+          className:
+            'max-w-sm rounded-xl border border-slate-200/80 bg-white text-sm font-medium text-slate-800 shadow-lg dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#f1f3f6]',
+          duration: 3800,
+        }}
+      />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />

@@ -95,7 +95,7 @@ function FeeStatement({ semesters }) {
         </p>
       </div>
 
-      <Card className="grid gap-5 sm:grid-cols-3">
+      <Card className="grid gap-4 sm:grid-cols-3 sm:gap-5">
         <div>
           <p className="text-sm font-medium text-slate-500 dark:text-[#8a919e]">Fees due · 8 semesters</p>
           <p className="mt-2 text-2xl font-extrabold text-slate-950 dark:text-[#f1f3f6]">{formatCurrency(totals.due)}</p>
@@ -117,14 +117,13 @@ function FeeStatement({ semesters }) {
             Odd semesters run July–December; even semesters run January–June.
           </p>
         </div>
-        <div className="overflow-x-auto">
-          <Table
-            columns={columns}
-            rows={semesters}
-            getRowKey={(semester) => semester.semester}
-            emptyMessage="No fee information is available."
-          />
-        </div>
+        <Table
+          stickyFirstCol
+          columns={columns}
+          rows={semesters}
+          getRowKey={(semester) => semester.semester}
+          emptyMessage="No fee information is available."
+        />
       </Card>
     </div>
   )

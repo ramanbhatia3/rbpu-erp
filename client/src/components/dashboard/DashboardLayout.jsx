@@ -134,7 +134,9 @@ const roleMenus = {
 }
 
 function DashboardLayout({ user, role, children }) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1024 && window.innerWidth < 1280,
+  )
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [isDark, setIsDark] = useState(
     () => localStorage.getItem('rbpu-theme') === 'dark',
@@ -195,7 +197,20 @@ function DashboardLayout({ user, role, children }) {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark)
     localStorage.setItem('rbpu-theme', isDark ? 'dark' : 'light')
+    const themeMeta = document.querySelector('meta[name="theme-color"]')
+    if (themeMeta) {
+      themeMeta.setAttribute('content', isDark ? '#0c0d10' : '#f1f3f6')
+    }
   }, [isDark])
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') setMobileMenuOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileMenuOpen])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -327,35 +342,71 @@ function DashboardLayout({ user, role, children }) {
     setSelectedMenu(label)
   }
 
+  const userInitials = user.name
+    .split(/\s+/)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+
   function renderSidebar(collapsed = false, mobile = false) {
     return (
       <aside
         className={`dashboard-sidebar flex h-full flex-col text-slate-300 shadow-[8px_0_32px_rgba(15,23,42,0.08)] dark:shadow-[8px_0_32px_rgba(0,0,0,0.5)] transition-[width] duration-300 ease-out ${
-          collapsed && !mobile ? 'w-20' : 'w-64'
+          collapsed && !mobile ? 'w-[4.5rem]' : mobile ? 'w-72 max-w-[85vw]' : 'w-60 xl:w-64'
         }`}
       >
-        <div className="flex h-[4.75rem] shrink-0 items-center border-b border-white/[0.08] dark:border-[#22252e] px-4">
-          <img
-            alt="Rayat Bahra Professional University"
-            className={`h-10 object-contain object-left ${collapsed && !mobile ? 'w-10' : 'w-44'}`}
-            src={universityLogo}
-          />
+        <div
+          className={`flex h-16 shrink-0 items-center border-b border-white/[0.08] dark:border-[#22252e] ${
+            collapsed && !mobile ? 'justify-center px-2' : 'justify-between px-4'
+          } lg:h-[4.25rem]`}
+        >
+          {collapsed && !mobile ? (
+            <div
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 text-sm font-extrabold tracking-tight text-emerald-300 ring-1 ring-emerald-400/25"
+              title="Rayat Bahra Professional University"
+            >
+              RB
+            </div>
+          ) : (
+            <img
+              alt="Rayat Bahra Professional University"
+              className="h-9 w-40 object-contain object-left"
+              src={universityLogo}
+            />
+          )}
+          {mobile && (
+            <button
+              aria-label="Close navigation menu"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
         </div>
         {(!collapsed || mobile) && (
-          <p className="shrink-0 px-5 pb-2 pt-6 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-[#6b7280]">
+          <p className="shrink-0 px-5 pb-1.5 pt-4 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-[#6b7280]">
             Workspace
           </p>
         )}
         <nav
-          className={`sidebar-scroll flex-1 space-y-1 px-3 pb-5 pt-3 ${
-            mobile ? 'overflow-y-auto' : 'overflow-y-hidden hover:overflow-y-auto'
+          className={`sidebar-scroll flex-1 space-y-0.5 overflow-y-auto px-3 pb-4 ${
+            collapsed && !mobile ? 'pt-3' : 'pt-1.5'
           }`}
           aria-label="Main navigation"
         >
           {menu.map(([label, icon]) => (
             <button
               key={label}
-              className={`flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left text-sm font-medium transition duration-200 ${
+              className={`flex w-full items-center rounded-xl border border-transparent text-left text-sm font-medium transition duration-200 ${
+                collapsed && !mobile
+                  ? 'justify-center px-0 py-2'
+                  : 'gap-2.5 px-3 py-2'
+              } ${
                 activeMenu === label
                   ? 'border-emerald-400/20 bg-emerald-400/[0.14] text-white shadow-inner shadow-white/[0.03] dark:border-emerald-500/30 dark:bg-emerald-500/[0.18] dark:text-white'
                   : 'text-slate-400 hover:bg-white/[0.055] hover:text-slate-100 dark:text-[#9ca3af] dark:hover:bg-white/[0.07] dark:hover:text-[#f3f4f6]'
@@ -366,7 +417,7 @@ function DashboardLayout({ user, role, children }) {
               aria-current={activeMenu === label ? 'page' : undefined}
             >
               <span
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${
                   activeMenu === label
                     ? 'bg-emerald-400/15 text-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300'
                     : 'text-slate-500 dark:text-[#788090]'
@@ -374,14 +425,33 @@ function DashboardLayout({ user, role, children }) {
               >
                 <MenuIcon code={icon} />
               </span>
-              {(!collapsed || mobile) && <span>{label}</span>}
+              {(!collapsed || mobile) && <span className="truncate">{label}</span>}
             </button>
           ))}
         </nav>
-        {(!collapsed || mobile) && (
-          <div className="shrink-0 border-t border-white/[0.08] dark:border-[#22252e] px-5 py-4">
+        {mobile ? (
+          <div className="shrink-0 space-y-3 border-t border-white/[0.08] px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] dark:border-[#22252e]">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-xs font-bold text-white shadow">
+                {userInitials}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-white">{user.name}</p>
+                <p className="text-xs text-slate-400">{roleLabels[role] || role}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.12]"
+            >
+              Log out
+            </button>
+          </div>
+        ) : !collapsed && (
+          <div className="shrink-0 border-t border-white/[0.08] px-5 py-3.5 dark:border-[#22252e]">
             <p className="text-xs font-medium text-slate-300 dark:text-[#d1d6e0]">Academic workspace</p>
-            <p className="mt-1 text-[10px] text-slate-500 dark:text-[#6b7280]">Rayat Bahra Professional University</p>
+            <p className="mt-0.5 text-[10px] text-slate-500 dark:text-[#6b7280]">Rayat Bahra Professional University</p>
           </div>
         )}
       </aside>
@@ -389,30 +459,31 @@ function DashboardLayout({ user, role, children }) {
   }
 
   return (
-    <div className="app-canvas flex h-screen overflow-hidden print:block print:h-auto print:overflow-visible">
-      <div className="hidden shrink-0 print:hidden md:sticky md:top-0 md:h-screen md:block">
+    <div className="app-canvas flex h-dvh overflow-hidden print:block print:h-auto print:overflow-visible">
+      <div className="hidden shrink-0 print:hidden lg:sticky lg:top-0 lg:block lg:h-dvh">
         {renderSidebar(sidebarCollapsed)}
       </div>
 
       <AnimatePresence>
         {mobileMenuOpen && (
           <motion.div
-            className="fixed inset-0 z-40 print:hidden md:hidden"
+            className="fixed inset-0 z-40 print:hidden lg:hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
             <button
               aria-label="Close navigation menu"
-              className="absolute inset-0 bg-slate-950/50 dark:bg-black/80"
+              className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px] dark:bg-black/80"
               type="button"
               onClick={() => setMobileMenuOpen(false)}
             />
             <motion.div
-              className="relative h-full w-64 shadow-xl"
-              initial={{ x: -18 }}
+              className="relative h-full w-fit shadow-2xl"
+              initial={{ x: -24 }}
               animate={{ x: 0 }}
-              exit={{ x: -18 }}
+              exit={{ x: -24 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
               {renderSidebar(false, true)}
             </motion.div>
@@ -422,29 +493,35 @@ function DashboardLayout({ user, role, children }) {
 
       <div
         ref={rightPaneRef}
-        className="content-scroll flex min-w-0 flex-1 flex-col h-screen overflow-y-auto overflow-x-hidden print:block print:h-auto print:overflow-visible"
+        className="content-scroll flex h-dvh min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden print:block print:h-auto print:overflow-visible"
       >
-        <header className="sticky top-0 z-30 flex min-h-[4.5rem] items-center justify-between gap-3 border-b border-slate-200/70 bg-[#f1f3f6]/90 px-4 backdrop-blur-xl print:hidden sm:px-7 dark:border-[#20232a] dark:bg-[#0c0d10]/92">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-2 border-b border-slate-200/70 bg-[#f1f3f6]/92 px-3.5 backdrop-blur-xl print:hidden sm:min-h-[4rem] sm:gap-3 sm:px-6 lg:px-7 xl:min-h-[4.25rem] xl:px-8 dark:border-[#20232a] dark:bg-[#0c0d10]/92">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               aria-label="Open navigation menu"
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden dark:text-slate-300 dark:hover:bg-[#181b22]"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-200/60 lg:hidden dark:text-slate-300 dark:hover:bg-[#181b22]"
               type="button"
               onClick={() => setMobileMenuOpen(true)}
             >
-              <span aria-hidden="true" className="text-xl">☰</span>
+              <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
             </button>
             <button
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:block dark:text-slate-300 dark:hover:bg-[#181b22]"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-200/60 lg:inline-flex dark:text-slate-300 dark:hover:bg-[#181b22]"
               type="button"
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
             >
-              <span aria-hidden="true" className="text-lg">☰</span>
+              <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M9 4v16" />
+              </svg>
             </button>
             <div className="min-w-0">
-              <p className="truncate text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
-                University <span className="px-1 text-slate-300 dark:text-slate-600">/</span>
+              <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+                <span className="hidden xs:inline sm:inline">University </span>
+                <span className="hidden px-1 text-slate-300 sm:inline dark:text-slate-600">/</span>
                 <span className="text-blue-700 dark:text-blue-400">{activeMenu}</span>
               </p>
               <p className="hidden truncate text-sm font-semibold text-slate-800 sm:block dark:text-slate-200">
@@ -452,35 +529,27 @@ function DashboardLayout({ user, role, children }) {
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <NotificationBell />
             <button
               aria-label={`Switch to ${isDark ? 'light' : 'dark'} theme`}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-amber-400 dark:hover:border-amber-400/50 dark:hover:bg-[#22252c] dark:hover:text-amber-300"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:h-10 sm:w-10 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-amber-400 dark:hover:border-amber-400/50 dark:hover:bg-[#22252c] dark:hover:text-amber-300"
               type="button"
               onClick={() => setIsDark((dark) => !dark)}
             >
               <span className="sr-only">Toggle theme</span>
               {isDark ? (
-                <SunIcon className="h-5 w-5 transition-transform duration-300 hover:rotate-45" />
+                <SunIcon className="h-[18px] w-[18px] transition-transform duration-300 hover:rotate-45 sm:h-5 sm:w-5" />
               ) : (
-                <MoonIcon className="h-5 w-5 transition-transform duration-300 hover:-rotate-12" />
+                <MoonIcon className="h-[18px] w-[18px] transition-transform duration-300 hover:-rotate-12 sm:h-5 sm:w-5" />
               )}
             </button>
-            <span className="max-w-20 truncate text-xs font-medium text-slate-800 sm:hidden dark:text-slate-200">
-              {user.name}
-            </span>
             <div className="hidden items-center gap-2.5 border-l border-slate-200 pl-3 sm:flex dark:border-[#242730]">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-xs font-bold text-white shadow-md shadow-emerald-900/15">
-                {user.name
-                  .split(/\s+/)
-                  .map((part) => part[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase()}
+                {userInitials}
               </span>
               <div className="text-left">
-                <p className="max-w-40 truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+                <p className="max-w-36 truncate text-xs font-bold text-slate-800 xl:max-w-48 dark:text-slate-100">
                   {user.name}
                 </p>
                 <p className="mt-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
@@ -489,10 +558,10 @@ function DashboardLayout({ user, role, children }) {
               </div>
             </div>
             <div className="sm:hidden">
-              <Badge color="blue">{roleLabels[role] || role}</Badge>
+              <Badge color="blue" className="px-2 py-0.5 text-[11px]">{roleLabels[role] || role}</Badge>
             </div>
             <Button
-              className="px-3 sm:px-4"
+              className="min-h-9 px-2.5 py-1.5 text-xs sm:min-h-[2.5rem] sm:px-4 sm:py-2 sm:text-sm"
               variant="secondary"
               onClick={handleLogout}
             >
@@ -502,8 +571,8 @@ function DashboardLayout({ user, role, children }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-          <div className="mx-auto max-w-[82.5rem]">
+        <main className="flex-1 px-3.5 py-4 sm:px-6 sm:py-6 lg:px-7 xl:px-8 2xl:px-10 2xl:py-8">
+          <div className="mx-auto w-full max-w-[92rem] 2xl:max-w-[104rem]">
             {isDepartmentsPage || isTeachersPage || isStudentsPage || isFeesHostelPage || isAdminMarksPage || isClassesPage || isSubjectsPage || isSyllabusPage || isAttendancePage || isTeacherMarksPage || isStudentAttendancePage || isStudentMarksPage || isStudentFeesPage || isStudentHostelPage || isSettingsPage || isAnnouncementsPage || isEventsPage || isTimetablePage ? (
               <motion.div
                 key={location.pathname}

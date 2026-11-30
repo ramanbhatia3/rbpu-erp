@@ -92,33 +92,33 @@ function LoginPage() {
   const isStudent = accountType === 'student'
 
   return (
-    <main className="flex min-h-[100svh] items-center justify-center bg-[#edf0f4] p-3 sm:p-4 dark:bg-[#0c0d10]">
+    <main className="flex min-h-[100dvh] items-center justify-center bg-[#edf0f4] p-3 sm:p-5 lg:p-6 dark:bg-[#0c0d10]">
       <motion.div
-        className="login-frame grid w-full max-w-[76rem] overflow-hidden rounded-[1.5rem] bg-white shadow-[0_24px_72px_rgba(15,23,42,0.13)] md:grid-cols-[1.08fr_0.92fr] dark:border dark:border-[#242730] dark:bg-[#15171c]"
+        className="login-frame grid w-full max-w-[74rem] overflow-hidden rounded-[1.5rem] bg-white shadow-[0_24px_72px_rgba(15,23,42,0.13)] md:grid-cols-[1.04fr_0.96fr] 2xl:max-w-[82rem] dark:border dark:border-[#242730] dark:bg-[#15171c]"
         initial={{ opacity: 0, y: 14, scale: 0.99 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.45, ease: 'easeOut' }}
       >
-        <aside className="login-campus relative min-h-40 overflow-hidden sm:min-h-52 md:min-h-0">
+        <aside className="login-campus relative min-h-44 overflow-hidden sm:min-h-56 md:min-h-0">
           <img
             alt="Rayat Bahra Professional University campus"
-            className="absolute inset-0 h-full w-full object-cover object-center"
+            className="absolute inset-0 h-full w-full object-cover object-[center_45%] sm:object-center"
             src={campusImage}
           />
-          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
+          <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 p-5 text-white sm:p-7 md:p-8">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/80">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/85 sm:text-xs">
               {isStudent ? 'Student access' : 'Faculty & administration'}
             </p>
-            <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+            <h2 className="mt-1.5 text-xl font-bold tracking-tight sm:mt-2 sm:text-2xl lg:text-3xl">
               {isStudent ? 'Your campus, closer.' : 'Your university, in sync.'}
             </h2>
           </div>
         </aside>
 
-        <form className="login-form flex flex-col justify-center p-6 sm:p-8 lg:p-10" onSubmit={handleSubmit}>
-          <div className="login-heading mb-5">
-            <div className="mb-5 inline-flex rounded-xl bg-[#171b20] px-3 py-2">
+        <form className="login-form flex flex-col justify-center p-5 sm:p-7 lg:p-8 xl:p-10" onSubmit={handleSubmit}>
+          <div className="login-heading mb-4 sm:mb-5">
+            <div className="mb-4 inline-flex rounded-xl bg-[#171b20] px-3 py-2 sm:mb-5">
               <img
                 alt="Rayat Bahra Professional University"
                 className="h-7 w-auto object-contain"
@@ -127,13 +127,13 @@ function LoginPage() {
             </div>
             <div
               aria-label="Choose account type"
-              className="mb-5 grid grid-cols-2 rounded-xl bg-slate-100 p-1 dark:bg-[#101216]"
+              className="mb-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1 sm:mb-5 dark:bg-[#101216]"
               role="group"
             >
               <button
                 aria-pressed={isStudent}
-                className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-                  isStudent ? 'bg-[#171b20] text-white shadow-sm dark:bg-[#20232a] dark:border dark:border-[#2e323b]' : 'text-slate-600 hover:text-slate-900 dark:text-[#b5bcc9] dark:hover:text-white'
+                className={`min-h-10 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                  isStudent ? 'bg-[#171b20] text-white shadow-sm dark:border dark:border-[#2e323b] dark:bg-[#20232a]' : 'text-slate-600 hover:text-slate-900 dark:text-[#b5bcc9] dark:hover:text-white'
                 }`}
                 onClick={() => setAccountType('student')}
                 type="button"
@@ -142,8 +142,8 @@ function LoginPage() {
               </button>
               <button
                 aria-pressed={!isStudent}
-                className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-                  !isStudent ? 'bg-[#171b20] text-white shadow-sm dark:bg-[#20232a] dark:border dark:border-[#2e323b]' : 'text-slate-600 hover:text-slate-900 dark:text-[#b5bcc9] dark:hover:text-white'
+                className={`min-h-10 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                  !isStudent ? 'bg-[#171b20] text-white shadow-sm dark:border dark:border-[#2e323b] dark:bg-[#20232a]' : 'text-slate-600 hover:text-slate-900 dark:text-[#b5bcc9] dark:hover:text-white'
                 }`}
                 onClick={() => setAccountType('staff')}
                 type="button"
@@ -151,13 +151,13 @@ function LoginPage() {
                 Staff / Faculty
               </button>
             </div>
-            <p className={`text-sm font-semibold ${isStudent ? 'text-emerald-700' : 'text-blue-700'}`}>
+            <p className={`text-sm font-semibold ${isStudent ? 'text-emerald-700 dark:text-emerald-400' : 'text-blue-700 dark:text-blue-400'}`}>
               {isStudent ? 'Student portal' : 'Staff and faculty portal'}
             </p>
-            <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
+            <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950 sm:mt-1.5 sm:text-3xl dark:text-white">
               {isStudent ? 'Welcome back' : 'Sign in to your account'}
             </h1>
-            <p className="mt-1.5 text-sm leading-5 text-slate-500">
+            <p className="mt-1.5 text-sm leading-5 text-slate-500 dark:text-[#8a919e]">
               {isStudent
                 ? 'Check your classes, attendance, and results.'
                 : 'Access your teaching and university workspace.'}
@@ -168,7 +168,7 @@ function LoginPage() {
             <label className="block text-sm font-semibold text-slate-700 dark:text-[#d1d6e0]">
               University email
               <input
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:placeholder-[#68707f] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
+                className="mt-1.5 min-h-[2.75rem] w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 sm:text-sm dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:placeholder-[#68707f] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
                 type="email"
                 autoComplete="email"
                 placeholder={isStudent ? 'student@rbpu.in' : 'name@rbpu.in'}
@@ -187,7 +187,7 @@ function LoginPage() {
               <div className="relative mt-1.5">
                 <input
                   id="login-password"
-                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-4 pr-11 text-sm outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:placeholder-[#68707f] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
+                  className="min-h-[2.75rem] w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-4 pr-11 text-base outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 sm:text-sm dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:placeholder-[#68707f] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   placeholder="Enter your password"
@@ -213,7 +213,7 @@ function LoginPage() {
             </p>
           )}
           <motion.button
-            className="mt-4 w-full rounded-xl bg-[#171b20] px-4 py-3 font-semibold text-white shadow-lg shadow-slate-900/15 transition hover:bg-[#292e32] disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-4 min-h-[2.875rem] w-full rounded-xl bg-[#171b20] px-4 py-3 font-semibold text-white shadow-lg shadow-slate-900/15 transition hover:bg-[#292e32] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-blue-600 dark:hover:bg-blue-500"
             type="submit"
             disabled={submitting}
             whileHover={{ y: -1 }}
@@ -221,7 +221,7 @@ function LoginPage() {
           >
             {submitting ? 'Signing in…' : isStudent ? 'Sign in as student' : 'Sign in'}
           </motion.button>
-          <p className="mt-3 text-center text-xs text-slate-500">
+          <p className="mt-3 text-center text-xs text-slate-500 dark:text-[#8a919e]">
             Use the email and password registered to your account.
           </p>
         </form>

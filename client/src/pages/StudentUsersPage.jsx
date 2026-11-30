@@ -402,7 +402,7 @@ function StudentUsersPage() {
           <EmptyState title="Unable to load students" message={loadError} action={<Button onClick={refreshUsers}>Try again</Button>} />
         ) : users.length ? (
           <Card className="overflow-hidden p-0">
-            <Table columns={columns} rows={users} getRowKey={(user) => user._id} />
+            <Table borderless stickyFirstCol columns={columns} rows={users} getRowKey={(user) => user._id} />
           </Card>
         ) : (
           <EmptyState title="No students found" message="Try adjusting the filters or add a new student." />
@@ -416,11 +416,11 @@ function StudentUsersPage() {
       >
         {createdCredentials ? (
           <div className="space-y-4">
-            <p className="text-sm text-slate-600">Share this password securely. Only an admin can change it later.</p>
-            <div className="space-y-2 rounded-lg bg-slate-50 p-4 text-sm">
+            <p className="text-sm text-slate-600 dark:text-[#b5bcc9]">Share this password securely. Only an admin can change it later.</p>
+            <div className="space-y-2 rounded-lg bg-slate-50 p-4 text-sm dark:border dark:border-[#242730] dark:bg-[#101216] dark:text-[#d1d6e0]">
               <p><span className="font-medium">Name:</span> {createdCredentials.name}</p>
               <p><span className="font-medium">Email:</span> {createdCredentials.email}</p>
-              <p className="break-all"><span className="font-medium">Initial password:</span> <code>{createdCredentials.password}</code></p>
+              <p className="break-all"><span className="font-medium">Initial password:</span> <code className="dark:text-emerald-400">{createdCredentials.password}</code></p>
             </div>
             <div className="flex justify-end">
               <Button onClick={closeUserModal}>Done</Button>
@@ -529,7 +529,7 @@ function StudentUsersPage() {
               <p className="mt-2">Use an existing department code and class name. Semester must be 1–8; startingYear is the calendar year in which semester 1 begins in August. The class is matched by department, name, semester, and academic year; the student is then assigned to the class matching their starting-year semester and program. The optional section is student information. One student per row; maximum 500 rows.</p>
             </div>
             <Input id="student-csv-file" label="Student CSV file" type="file" accept=".csv,text/csv" onChange={(event) => { setBulkFile(event.target.files?.[0] || null); setBulkError('') }} required />
-            {bulkError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{bulkError}</p>}
+            {bulkError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:border dark:border-rose-900/40 dark:bg-rose-950/20 dark:text-rose-300" role="alert">{bulkError}</p>}
             <div className="flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={uploading}>Cancel</Button>
               <Button type="submit" disabled={uploading}>{uploading ? 'Uploading...' : 'Upload students'}</Button>

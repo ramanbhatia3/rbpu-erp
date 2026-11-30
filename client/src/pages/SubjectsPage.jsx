@@ -379,13 +379,13 @@ function SubjectsPage() {
           </p>
         </div>
         {canManage && (
-          <Button onClick={openCreate} disabled={!classId}>
+          <Button className="w-full sm:w-auto" onClick={openCreate} disabled={!classId}>
             Add Subject
           </Button>
         )}
       </div>
 
-      <Card className="grid gap-4 sm:grid-cols-3">
+      <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {canManage ? (
           <Select
             id="subject-department-filter"
@@ -451,7 +451,7 @@ function SubjectsPage() {
         />
       ) : filteredSubjects.length ? (
         <Card className="overflow-hidden p-0">
-          <Table columns={columns} rows={filteredSubjects} getRowKey={(item) => item._id} />
+          <Table borderless stickyFirstCol columns={columns} rows={filteredSubjects} getRowKey={(item) => item._id} />
         </Card>
       ) : (
         <EmptyState

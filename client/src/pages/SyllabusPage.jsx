@@ -448,14 +448,16 @@ function SyllabusPage() {
           </p>
         </div>
         {isAdmin && (
-          <div className="flex gap-2">
+          <div className="flex w-full gap-2 sm:w-auto">
             <Button
+              className="flex-1 sm:flex-none"
               variant={activeTab === 'upload' ? 'primary' : 'secondary'}
               onClick={() => setActiveTab('upload')}
             >
               Upload &amp; Plan
             </Button>
             <Button
+              className="flex-1 sm:flex-none"
               variant={activeTab === 'progress' ? 'primary' : 'secondary'}
               onClick={() => setActiveTab('progress')}
             >
@@ -521,9 +523,9 @@ function SyllabusPage() {
               </div>
             )}
 
-            <form className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-end dark:border-[#242730]" onSubmit={handleExtractFile}>
-              <div className="flex-1">
-                <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-[#d1d6e0]" htmlFor="syllabus-file">
+            <form className="flex flex-col gap-3 border-t border-slate-100 pt-4 lg:flex-row lg:items-end dark:border-[#242730]" onSubmit={handleExtractFile}>
+              <div className="min-w-0 flex-1">
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-[#d1d6e0]" htmlFor="syllabus-file">
                   Upload syllabus document (.pdf, .txt, .md, .csv)
                 </label>
                 <input
@@ -531,15 +533,17 @@ function SyllabusPage() {
                   type="file"
                   accept=".pdf,.txt,.md,.csv"
                   onChange={(event) => setFile(event.target.files?.[0] || null)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6]"
+                  className="min-h-[2.625rem] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6]"
                 />
               </div>
-              <Button type="submit" disabled={extracting || !selectedClassId}>
-                {extracting ? 'Extracting...' : 'Extract syllabus'}
-              </Button>
-              <Button type="button" variant="secondary" onClick={addManualSubjectRow} disabled={!selectedClassId}>
-                + Add subject row
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button className="flex-1 sm:flex-none" type="submit" disabled={extracting || !selectedClassId}>
+                  {extracting ? 'Extracting...' : 'Extract syllabus'}
+                </Button>
+                <Button className="flex-1 sm:flex-none" type="button" variant="secondary" onClick={addManualSubjectRow} disabled={!selectedClassId}>
+                  + Add subject row
+                </Button>
+              </div>
             </form>
           </Card>
 
@@ -595,8 +599,8 @@ function SyllabusPage() {
                         {row.units.length > 5 ? ` (+${row.units.length - 5} more)` : ''}
                       </p>
                     )}
-                    <div className="grid gap-3 md:grid-cols-6 md:items-end">
-                      <div className="md:col-span-2">
+                    <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-6 md:items-end">
+                      <div className="sm:col-span-2 md:col-span-2">
                         <Select
                           id={`map-subject-${index}`}
                           label="Class subject"
@@ -716,7 +720,7 @@ function SyllabusPage() {
             </Card>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard label="Total Subjects Planned" value={summary.totalPlans} />
             <StatCard label="On Track" value={summary.onTrackCount} />
             <StatCard label="Behind Schedule" value={summary.behindScheduleCount} />
@@ -819,7 +823,7 @@ function SyllabusPage() {
                     </div>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
                     <div className="rounded-xl bg-slate-50 p-3 dark:bg-[#101216]">
                       <p className="text-[11px] text-slate-500 dark:text-[#8a919e]">Required</p>
                       <p className="mt-1 text-lg font-bold text-slate-900 dark:text-[#f1f3f6]">

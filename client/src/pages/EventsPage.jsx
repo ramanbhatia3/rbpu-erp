@@ -353,10 +353,10 @@ function EventsPage() {
           </div>
           {canManage && (
             <Button
-              className="w-full shrink-0 bg-white text-slate-900 shadow-sm hover:bg-blue-50 sm:w-auto"
+              className="w-full shrink-0 bg-slate-50 text-slate-900 shadow-sm hover:bg-white sm:w-auto dark:bg-emerald-400 dark:text-slate-950 dark:hover:bg-emerald-300"
               onClick={() => openCreate()}
             >
-              <span aria-hidden="true" className="mr-2 text-lg leading-none">+</span>
+              <span aria-hidden="true" className="mr-1 text-lg leading-none">+</span>
               Create event
             </Button>
           )}
@@ -486,7 +486,7 @@ function EventsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto border-t border-slate-100 dark:border-[#242730] pt-3">
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto border-t border-slate-100 pt-3 dark:border-[#242730]">
           <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:text-[#8a919e]">
             Types
           </span>
@@ -518,7 +518,7 @@ function EventsPage() {
           {loadError}
         </p>
       ) : view === 'calendar' ? (
-        <>
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,0.95fr)] xl:items-start">
           <Card className="overflow-hidden p-0">
             <div className="border-b border-slate-200 bg-gradient-to-r from-slate-50 to-blue-50/60 px-4 py-3 sm:px-5 dark:border-[#242730] dark:from-[#13151a] dark:to-[#181b22]">
               <p className="text-sm font-semibold text-slate-800 dark:text-[#f1f3f6]">
@@ -546,7 +546,7 @@ function EventsPage() {
                       month: 'long',
                       day: 'numeric',
                     })}, ${dayEvents.length} events`}
-                    className={`min-h-20 p-1 text-left align-top transition hover:bg-blue-50 dark:hover:bg-[#1c1f26] sm:min-h-28 sm:p-2 ${
+                    className={`min-h-13 p-1.5 text-left align-top transition hover:bg-blue-50 sm:min-h-24 sm:p-2 xl:min-h-26 dark:hover:bg-[#1c1f26] ${
                       inMonth ? 'bg-white dark:bg-[#15171c]' : 'bg-slate-50 text-slate-400 dark:bg-[#101216] dark:text-[#68707f]'
                     } ${selectedDate === key ? 'ring-2 ring-inset ring-blue-500' : ''}`}
                     key={key}
@@ -556,7 +556,7 @@ function EventsPage() {
                     <span
                       className={`mb-1 inline-flex h-6 min-w-6 items-center justify-center rounded-full text-xs font-medium ${
                         key === todayKey
-                          ? 'bg-blue-700 text-white'
+                          ? 'bg-blue-700 text-white dark:bg-blue-600'
                           : inMonth
                             ? 'text-slate-700 dark:text-[#f1f3f6]'
                             : 'text-slate-400 dark:text-[#68707f]'
@@ -564,19 +564,33 @@ function EventsPage() {
                     >
                       {date.getDate()}
                     </span>
-                    <span className="block space-y-1">
+                    {/* Mobile compact dot indicators (< sm) */}
+                    {dayEvents.length > 0 && (
+                      <span className="mt-1 flex flex-wrap items-center gap-1 sm:hidden">
+                        {dayEvents.slice(0, 3).map((event) => (
+                          <span
+                            key={event._id}
+                            className={`h-1.5 w-1.5 rounded-full ${eventAccents[event.type] || 'bg-blue-500'}`}
+                          />
+                        ))}
+                        {dayEvents.length > 3 && (
+                          <span className="text-[9px] font-bold text-slate-400">+{dayEvents.length - 3}</span>
+                        )}
+                      </span>
+                    )}
+                    {/* Tablet / Laptop / Desktop full event pills (sm+) */}
+                    <span className="hidden space-y-1 sm:block">
                       {dayEvents.slice(0, 2).map((event) => (
                         <span
-                          className={`block truncate rounded border-l-2 px-1 py-0.5 text-left text-[9px] leading-tight sm:text-xs ${eventColors[event.type]}`}
+                          className={`block truncate rounded border-l-2 px-1 py-0.5 text-left text-xs leading-tight ${eventColors[event.type]}`}
                           key={event._id}
                           title={`${event.title} (${event.type})`}
                         >
-                          <span className="hidden sm:inline">{event.title}</span>
-                          <span className="sm:hidden">{event.title.slice(0, 9)}</span>
+                          {event.title}
                         </span>
                       ))}
                       {dayEvents.length > 2 && (
-                        <span className="block text-[10px] text-slate-500">
+                        <span className="block text-[10px] text-slate-500 dark:text-[#8a919e]">
                           +{dayEvents.length - 2} more
                         </span>
                       )}
@@ -587,8 +601,8 @@ function EventsPage() {
             </div>
           </Card>
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-semibold text-slate-900">
+          <section className="space-y-3 xl:sticky xl:top-24">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">
               {selectedDate
                 ? `Events on ${formatDate(selectedDate, {
                     month: 'long',
@@ -598,7 +612,7 @@ function EventsPage() {
                 : 'Select a date to view its events'}
             </h2>
             {selectedDate && selectedEvents.length > 0 && (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 dark:text-[#8a919e]">
                 {selectedEvents.length} event{selectedEvents.length === 1 ? '' : 's'} scheduled
               </p>
             )}
@@ -618,7 +632,7 @@ function EventsPage() {
               ))
             )}
           </section>
-        </>
+        </div>
       ) : visibleListEvents.length === 0 ? (
         <EmptyState
           title="No upcoming events"
@@ -642,7 +656,7 @@ function EventsPage() {
 
       {modalOpen && (
         <Modal
-          className="max-h-[90vh] overflow-y-auto"
+          className="max-w-xl"
           isOpen={modalOpen}
           onClose={() => {
             if (!saving) setModalOpen(false)
@@ -665,7 +679,7 @@ function EventsPage() {
             >
               Description
               <textarea
-                className="mt-1 min-h-24 w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:placeholder-[#68707f] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
+                className="mt-1.5 min-h-24 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-base outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100 sm:text-sm dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:placeholder-[#68707f] dark:focus:border-blue-500 dark:focus:ring-blue-500/20"
                 id="event-description"
                 maxLength={5000}
                 name="description"

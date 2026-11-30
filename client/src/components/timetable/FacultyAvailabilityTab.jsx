@@ -330,7 +330,7 @@ function FacultyAvailabilityTab({ user, configuration, dayTimeline = [], departm
 
         {activeTeacher ? (
           <>
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#242730] dark:bg-[#101216]">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">
                   Assigned Load

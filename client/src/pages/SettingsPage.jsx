@@ -337,83 +337,111 @@ function SettingsPage() {
       </div>
 
       <form className="space-y-6" onSubmit={handleSubmit}>
-        <Card className="space-y-5">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Academic settings</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              id="attendance-threshold"
-              name="attendanceThreshold"
-              label="Attendance threshold (%)"
-              type="number"
-              min="0"
-              max="100"
-              step="0.1"
-              value={settings.attendanceThreshold}
-              onChange={updateField}
-              required
-            />
-            <Input
-              id="passing-percentage"
-              name="passingPercentage"
-              label="Passing percentage (%)"
-              type="number"
-              min="0"
-              max="100"
-              step="0.1"
-              value={settings.passingPercentage}
-              onChange={updateField}
-              required
-            />
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-slate-700 dark:text-[#d1d6e0]">Current academic year</p>
-              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-[#242730] dark:bg-[#101216] dark:text-[#f1f3f6]">
-                {settings.currentAcademicYear}
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)] xl:items-start">
+          <Card className="space-y-5">
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Academic settings</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                id="attendance-threshold"
+                name="attendanceThreshold"
+                label="Attendance threshold (%)"
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                value={settings.attendanceThreshold}
+                onChange={updateField}
+                required
+              />
+              <Input
+                id="passing-percentage"
+                name="passingPercentage"
+                label="Passing percentage (%)"
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                value={settings.passingPercentage}
+                onChange={updateField}
+                required
+              />
+              <div className="space-y-1 sm:col-span-2">
+                <p className="text-sm font-medium text-slate-700 dark:text-[#d1d6e0]">Current academic year</p>
+                <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:border-[#242730] dark:bg-[#101216] dark:text-[#f1f3f6]">
+                  {settings.currentAcademicYear}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-[#8a919e]">
+                  Calculated automatically for the July–June academic cycle.
+                </p>
+              </div>
+            </div>
+            <div className="border-t border-slate-100 pt-4 dark:border-[#242730]">
+              <p className="mb-3 text-sm font-semibold text-slate-800 dark:text-[#f1f3f6]">
+                Semester duration dates (used for syllabus lecture planning)
               </p>
-              <p className="text-xs text-slate-500 dark:text-[#8a919e]">
-                Calculated automatically for the July–June academic cycle.
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2">
+                <Input
+                  id="odd-sem-start"
+                  name="oddSemesterStart"
+                  label="Odd semester start"
+                  type="date"
+                  value={settings.oddSemesterStart || ''}
+                  onChange={updateField}
+                />
+                <Input
+                  id="odd-sem-end"
+                  name="oddSemesterEnd"
+                  label="Odd semester end"
+                  type="date"
+                  value={settings.oddSemesterEnd || ''}
+                  onChange={updateField}
+                />
+                <Input
+                  id="even-sem-start"
+                  name="evenSemesterStart"
+                  label="Even semester start"
+                  type="date"
+                  value={settings.evenSemesterStart || ''}
+                  onChange={updateField}
+                />
+                <Input
+                  id="even-sem-end"
+                  name="evenSemesterEnd"
+                  label="Even semester end"
+                  type="date"
+                  value={settings.evenSemesterEnd || ''}
+                  onChange={updateField}
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card className="space-y-5">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Marks formula</h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
+                Marks are rounded up to the next whole number, including fractional scores.
               </p>
             </div>
-          </div>
-          <div className="border-t border-slate-100 pt-4 dark:border-[#242730]">
-            <p className="mb-3 text-sm font-semibold text-slate-800 dark:text-[#f1f3f6]">
-              Semester duration dates (used for syllabus lecture planning)
-            </p>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Input
-                id="odd-sem-start"
-                name="oddSemesterStart"
-                label="Odd semester start"
-                type="date"
-                value={settings.oddSemesterStart || ''}
-                onChange={updateField}
-              />
-              <Input
-                id="odd-sem-end"
-                name="oddSemesterEnd"
-                label="Odd semester end"
-                type="date"
-                value={settings.oddSemesterEnd || ''}
-                onChange={updateField}
-              />
-              <Input
-                id="even-sem-start"
-                name="evenSemesterStart"
-                label="Even semester start"
-                type="date"
-                value={settings.evenSemesterStart || ''}
-                onChange={updateField}
-              />
-              <Input
-                id="even-sem-end"
-                name="evenSemesterEnd"
-                label="Even semester end"
-                type="date"
-                value={settings.evenSemesterEnd || ''}
-                onChange={updateField}
-              />
+            <div className="divide-y divide-slate-100 dark:divide-[#242730]">
+              {marksFormula.map((item) => (
+                <div className="flex items-center justify-between gap-4 py-3" key={item.name}>
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-800 dark:text-[#f1f3f6]">{item.name}</p>
+                    <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">{item.detail}</p>
+                  </div>
+                  <p className="whitespace-nowrap font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                    {item.maxMarks} marks
+                  </p>
+                </div>
+              ))}
+              <div className="flex items-center justify-between py-3 font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                <p>Total</p>
+                <p>100 marks</p>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
+        </div>
 
         <Card className="space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -504,8 +532,8 @@ function SettingsPage() {
           </div>
 
           <div className="space-y-2">
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="w-44">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4">
+              <div className="w-full sm:w-44">
                 <Input
                   id="tt-duration"
                   name="lectureDuration"
@@ -518,13 +546,13 @@ function SettingsPage() {
                   required
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5 pb-1">
+              <div className="flex flex-wrap gap-1.5 sm:pb-1">
                 {durationPresets.map((mins) => (
                   <button
                     key={mins}
                     type="button"
                     onClick={() => setTimetableConfig((cur) => ({ ...cur, lectureDuration: mins }))}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                       Number(timetableConfig.lectureDuration) === mins
                         ? 'border-blue-600 bg-blue-600 text-white'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#d1d6e0]'
@@ -537,7 +565,7 @@ function SettingsPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <Input
               id="tt-break-name"
               name="breakName"
@@ -600,7 +628,7 @@ function SettingsPage() {
               </Badge>
             </div>
             {previewTimeline.length > 0 ? (
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
                 {previewTimeline.map((item) => (
                   <div
                     key={`${item.kind}-${item.label}-${item.startTime}`}
@@ -623,34 +651,8 @@ function SettingsPage() {
           </div>
         </Card>
 
-        <Card className="space-y-5">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Marks formula</h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-              Marks are rounded up to the next whole number, including fractional scores.
-            </p>
-          </div>
-          <div className="divide-y divide-slate-100 dark:divide-[#242730]">
-            {marksFormula.map((item) => (
-              <div className="flex items-center justify-between gap-4 py-3" key={item.name}>
-                <div>
-                  <p className="font-medium text-slate-800 dark:text-[#f1f3f6]">{item.name}</p>
-                  <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">{item.detail}</p>
-                </div>
-                <p className="whitespace-nowrap font-semibold text-slate-900 dark:text-[#f1f3f6]">
-                  {item.maxMarks} marks
-                </p>
-              </div>
-            ))}
-            <div className="flex items-center justify-between py-3 font-semibold text-slate-900 dark:text-[#f1f3f6]">
-              <p>Total</p>
-              <p>100 marks</p>
-            </div>
-          </div>
-        </Card>
-
         <div className="flex justify-end">
-          <Button type="submit" disabled={saving}>
+          <Button className="w-full sm:w-auto" type="submit" disabled={saving}>
             {saving ? 'Saving settings...' : 'Save settings'}
           </Button>
         </div>

@@ -151,10 +151,10 @@ function FeeHostelStudentRow({ student, semester, onUpdate }) {
 
   return (
     <Card className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="min-w-0">
           <h2 className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">{student.name}</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
+          <p className="mt-1 break-words text-sm text-slate-500 dark:text-[#8a919e]">
             {student.rollNo || 'No roll number'} · {student.email}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-[#8a919e]">
@@ -163,16 +163,18 @@ function FeeHostelStudentRow({ student, semester, onUpdate }) {
             {student.department?.code ? ` · ${student.department.code}` : ''}
           </p>
         </div>
-        <div className="text-right">
+        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 sm:block sm:border-0 sm:pt-0 sm:text-right dark:border-[#242730]">
           <Badge color={paymentStatus === 'Paid' ? 'green' : feeSummary.paid ? 'yellow' : 'red'}>
             {paymentStatus}
           </Badge>
-          <p className="mt-2 text-xs text-slate-500 dark:text-[#8a919e]">
-            Semester {semester} balance
-          </p>
-          <p className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">
-            {formatCurrency(feeSummary.balance)}
-          </p>
+          <div className="text-right">
+            <p className="text-xs text-slate-500 sm:mt-2 dark:text-[#8a919e]">
+              Semester {semester} balance
+            </p>
+            <p className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">
+              {formatCurrency(feeSummary.balance)}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -185,18 +187,20 @@ function FeeHostelStudentRow({ student, semester, onUpdate }) {
           onChange={(event) => updateAssignment('hostel', event.target.value)}
           options={hostelOptions}
         />
-        <div className="flex items-end gap-2">
-          <Input
-            id={`hostel-room-${student._id}`}
-            label="Hostel room"
-            placeholder="e.g. A-204"
-            maxLength={30}
-            value={hostelRoom}
-            disabled={!student.studentServices?.hostel || Boolean(savingAssignment) || savingFees}
-            onChange={(event) => setHostelRoom(event.target.value)}
-          />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <Input
+              id={`hostel-room-${student._id}`}
+              label="Hostel room"
+              placeholder="e.g. A-204"
+              maxLength={30}
+              value={hostelRoom}
+              disabled={!student.studentServices?.hostel || Boolean(savingAssignment) || savingFees}
+              onChange={(event) => setHostelRoom(event.target.value)}
+            />
+          </div>
           <Button
-            className="shrink-0"
+            className="w-full shrink-0 sm:w-auto"
             disabled={
               !student.studentServices?.hostel ||
               Boolean(savingAssignment) ||
@@ -330,7 +334,7 @@ function FeesHostelPage() {
         </p>
       </div>
 
-      <Card className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+      <Card className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
         <Input
           id="student-search"
           label="Find a student"

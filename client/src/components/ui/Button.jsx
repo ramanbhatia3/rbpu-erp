@@ -16,7 +16,7 @@ function Button({
 
   return (
     <motion.button
-      className={`inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant] || styles.primary} ${className}`}
+      className={`inline-flex min-h-[2.5rem] touch-manipulation items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant] || styles.primary} ${className}`}
       type={type}
       whileHover={{ y: -1 }}
       whileTap={{ scale: 0.985 }}

@@ -512,13 +512,13 @@ function StudentMarksPage() {
       {terms.length > 0 && (
         <div
           aria-label="Result semesters"
-          className="flex flex-wrap gap-2"
+          className="no-scrollbar flex gap-2 overflow-x-auto pb-1 sm:flex-wrap"
           role="tablist"
         >
           {terms.map((item) => (
             <button
               aria-selected={selectedTerm === item.value}
-              className={`rounded-full border px-5 py-2.5 text-sm font-semibold transition ${
+              className={`shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition sm:px-5 sm:py-2.5 sm:text-sm ${
                 selectedTerm === item.value
                   ? 'border-slate-950 bg-slate-950 text-white dark:border-[#2563eb] dark:bg-[#1d4ed8] dark:text-white'
                   : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-[#b5bcc9] dark:hover:border-[#3e434f]'
@@ -529,7 +529,7 @@ function StudentMarksPage() {
               type="button"
             >
               <span>{getSemesterOrdinal(item.semester)} Semester</span>
-              <span className="ml-2 text-xs opacity-70">
+              <span className="ml-2 text-[11px] opacity-75 sm:text-xs">
                 {getSemesterTerm(item.semester)} · {item.academicYear}
               </span>
             </button>
@@ -539,8 +539,8 @@ function StudentMarksPage() {
 
       {/* Overall Semester Result Overview Card */}
       <Card className="overflow-hidden p-0">
-        <div className="grid lg:grid-cols-[0.8fr_1.2fr]">
-          <div className="border-b border-slate-200 bg-gradient-to-br from-blue-50 to-white p-6 lg:border-b-0 lg:border-r sm:p-8 dark:border-[#242730] dark:from-[#13151a] dark:to-[#181b22]">
+        <div className="grid lg:grid-cols-[0.85fr_1.15fr]">
+          <div className="border-b border-slate-200 bg-gradient-to-br from-blue-50 to-white p-5 sm:p-6 lg:border-b-0 lg:border-r lg:p-8 dark:border-[#242730] dark:from-[#13151a] dark:to-[#181b22]">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500 dark:text-[#8a919e]">Semester Result</p>
             <h2 className={`mt-2 text-3xl font-extrabold tracking-tight ${
               resultLabel === 'Reappear'
@@ -632,7 +632,7 @@ function StudentMarksPage() {
       <Card className="space-y-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">Theory Subjects</h2>
               <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-500/20 dark:text-blue-400">
                 100 Marks (40 Internal + 60 External)
@@ -653,21 +653,20 @@ function StudentMarksPage() {
             </div>
           )}
         </div>
-        <div className="overflow-x-auto">
-          <Table
-            columns={theoryColumns}
-            rows={theoryMarks}
-            getRowKey={(mark) => mark._id}
-            emptyMessage="No theory marks recorded for this semester."
-          />
-        </div>
+        <Table
+          stickyFirstCol
+          columns={theoryColumns}
+          rows={theoryMarks}
+          getRowKey={(mark) => mark._id}
+          emptyMessage="No theory marks recorded for this semester."
+        />
       </Card>
 
       {/* Practical & Lab Subjects Table */}
       <Card className="space-y-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">Practical &amp; Lab Subjects</h2>
               <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400">
                 50 Marks (30 Internal + 20 External)
@@ -688,14 +687,13 @@ function StudentMarksPage() {
             </div>
           )}
         </div>
-        <div className="overflow-x-auto">
-          <Table
-            columns={labColumns}
-            rows={labMarks}
-            getRowKey={(mark) => mark._id}
-            emptyMessage="No practical or lab marks recorded for this semester."
-          />
-        </div>
+        <Table
+          stickyFirstCol
+          columns={labColumns}
+          rows={labMarks}
+          getRowKey={(mark) => mark._id}
+          emptyMessage="No practical or lab marks recorded for this semester."
+        />
       </Card>
     </div>
   )

@@ -414,6 +414,7 @@ function TeacherMarksPage({ isAdmin = false }) {
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
+            className="w-full sm:w-auto"
             onClick={saveAll}
             disabled={
               savingAll || filteredStudents.length === 0 || rosterLoading || marksLoading
@@ -527,58 +528,52 @@ function TeacherMarksPage({ isAdmin = false }) {
             }
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-[#242730]">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm dark:divide-[#242730]">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-[#101216] dark:text-[#8a919e]">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Student</th>
-                  <th className="px-4 py-3 font-semibold">Roll number</th>
-                  {isAdmin && <th className="px-4 py-3 font-semibold">Batch</th>}
-                  {effectiveComponents.map((component) => (
-                    <th className="min-w-32 px-4 py-3 font-semibold" key={component.name}>
-                      {component.name} <span className="normal-case opacity-75 dark:text-[#8a919e]">/ {component.maxMarks}</span>
-                    </th>
-                  ))}
-                  <th className="px-4 py-3 font-semibold">Total</th>
-                  <th className="px-4 py-3 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white text-slate-700 dark:divide-[#1e2128] dark:bg-[#15171c] dark:text-[#d1d6e0]">
-                {filteredStudents.map((student) => {
-                  const studentId = getId(student)
-                  const existingMark = markByStudent.get(studentId)
-                  const studentValues = values[studentId] || {}
-                  const enteredSum = effectiveComponents.reduce((sum, comp) => {
-                    const val = Number(studentValues[comp.name])
-                    return Number.isFinite(val) ? sum + val : sum
-                  }, 0)
-                  const maxPossible = effectiveComponents.reduce((sum, comp) => sum + comp.maxMarks, 0)
-                  const hasAnyValue = effectiveComponents.some((comp) => studentValues[comp.name] !== undefined && studentValues[comp.name] !== '')
+          <>
+            {/* Mobile / small-tablet stacked student marks cards (< md) */}
+            <div className="space-y-3 md:hidden">
+              {filteredStudents.map((student) => {
+                const studentId = getId(student)
+                const existingMark = markByStudent.get(studentId)
+                const studentValues = values[studentId] || {}
+                const enteredSum = effectiveComponents.reduce((sum, comp) => {
+                  const val = Number(studentValues[comp.name])
+                  return Number.isFinite(val) ? sum + val : sum
+                }, 0)
+                const maxPossible = effectiveComponents.reduce((sum, comp) => sum + comp.maxMarks, 0)
+                const hasAnyValue = effectiveComponents.some((comp) => studentValues[comp.name] !== undefined && studentValues[comp.name] !== '')
 
-                  return (
-                    <tr key={studentId}>
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-900 dark:text-[#f1f3f6]">
-                        {student.name}
-                        <p className="mt-0.5 text-xs font-normal text-slate-500 dark:text-[#8a919e]">
-                          {student.email || ''}
+                return (
+                  <div
+                    key={studentId}
+                    className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-[#242730] dark:bg-[#101216]"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 dark:text-[#f1f3f6]">{student.name}</p>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8a919e]">
+                          {student.rollNo || 'No roll no'}
+                          {isAdmin && student.startingYear ? ` · Batch ${student.startingYear}` : ''}
                           {isAdmin && student.currentSemester ? ` · Sem ${student.currentSemester}` : ''}
                         </p>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600 dark:text-[#b5bcc9]">
-                        {student.rollNo || '—'}
-                      </td>
-                      {isAdmin && (
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600 dark:text-[#b5bcc9]">
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-[#20232a] dark:text-[#d1d6e0]">
-                            {student.startingYear ? `Batch ${student.startingYear}` : '—'}
-                          </span>
-                        </td>
-                      )}
+                      </div>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-[#181b22] dark:text-[#d1d6e0]">
+                        {hasAnyValue ? `${Math.round(enteredSum)} / ${maxPossible}` : `— / ${maxPossible}`}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
                       {effectiveComponents.map((component) => (
-                        <td className="px-4 py-3" key={component.name}>
+                        <label
+                          key={component.name}
+                          className="block text-xs font-medium text-slate-600 dark:text-[#b5bcc9]"
+                        >
+                          <span className="block truncate">
+                            {component.name} <span className="opacity-70">/ {component.maxMarks}</span>
+                          </span>
                           <input
                             aria-label={`${component.name} marks for ${student.name}`}
-                            className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
+                            className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
+                            inputMode="numeric"
                             type="number"
                             min="0"
                             max={component.maxMarks}
@@ -589,36 +584,125 @@ function TeacherMarksPage({ isAdmin = false }) {
                               updateValue(studentId, component.name, event.target.value)
                             }
                           />
-                        </td>
+                        </label>
                       ))}
-                      <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900 dark:text-[#f1f3f6]">
-                        {hasAnyValue ? (
-                          <span>
-                            {Math.round(enteredSum)} <span className="text-xs font-normal text-slate-500 dark:text-[#8a919e]">/ {maxPossible}</span>
-                          </span>
-                        ) : (
-                          <span className="text-xs font-normal text-slate-400">—</span>
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        className="w-full sm:w-auto"
+                        onClick={() => saveOne(studentId)}
+                        disabled={savingAll || savingStudentId === studentId}
+                      >
+                        {savingStudentId === studentId
+                          ? 'Saving...'
+                          : existingMark
+                            ? 'Update marks'
+                            : 'Save marks'}
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* Tablet / Laptop / Desktop spreadsheet table (md+) */}
+            <div className="content-scroll hidden overflow-x-auto rounded-xl border border-slate-200 md:block dark:border-[#242730]">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-sm dark:divide-[#242730]">
+                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-[#101216] dark:text-[#8a919e]">
+                  <tr>
+                    <th className="sticky left-0 z-10 bg-slate-50 px-4 py-3 font-semibold shadow-[2px_0_8px_-4px_rgba(15,23,42,0.12)] dark:bg-[#101216]">
+                      Student
+                    </th>
+                    <th className="px-3 py-3 font-semibold whitespace-nowrap">Roll number</th>
+                    {isAdmin && <th className="px-3 py-3 font-semibold">Batch</th>}
+                    {effectiveComponents.map((component) => (
+                      <th className="min-w-24 px-3 py-3 font-semibold xl:min-w-28" key={component.name}>
+                        {component.name} <span className="normal-case opacity-75 dark:text-[#8a919e]">/ {component.maxMarks}</span>
+                      </th>
+                    ))}
+                    <th className="px-3 py-3 font-semibold">Total</th>
+                    <th className="px-4 py-3 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white text-slate-700 dark:divide-[#1e2128] dark:bg-[#15171c] dark:text-[#d1d6e0]">
+                  {filteredStudents.map((student) => {
+                    const studentId = getId(student)
+                    const existingMark = markByStudent.get(studentId)
+                    const studentValues = values[studentId] || {}
+                    const enteredSum = effectiveComponents.reduce((sum, comp) => {
+                      const val = Number(studentValues[comp.name])
+                      return Number.isFinite(val) ? sum + val : sum
+                    }, 0)
+                    const maxPossible = effectiveComponents.reduce((sum, comp) => sum + comp.maxMarks, 0)
+                    const hasAnyValue = effectiveComponents.some((comp) => studentValues[comp.name] !== undefined && studentValues[comp.name] !== '')
+
+                    return (
+                      <tr className="group" key={studentId}>
+                        <td className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-3 font-medium text-slate-900 shadow-[2px_0_8px_-4px_rgba(15,23,42,0.12)] transition-colors group-hover:bg-slate-50 dark:bg-[#15171c] dark:text-[#f1f3f6] dark:group-hover:bg-[#1b1e25]">
+                          {student.name}
+                          <p className="mt-0.5 text-xs font-normal text-slate-500 dark:text-[#8a919e]">
+                            {student.email || ''}
+                            {isAdmin && student.currentSemester ? ` · Sem ${student.currentSemester}` : ''}
+                          </p>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-slate-600 dark:text-[#b5bcc9]">
+                          {student.rollNo || '—'}
+                        </td>
+                        {isAdmin && (
+                          <td className="whitespace-nowrap px-3 py-3 text-slate-600 dark:text-[#b5bcc9]">
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-[#20232a] dark:text-[#d1d6e0]">
+                              {student.startingYear ? `Batch ${student.startingYear}` : '—'}
+                            </span>
+                          </td>
                         )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <Button
-                          className="px-3 py-1.5"
-                          onClick={() => saveOne(studentId)}
-                          disabled={savingAll || savingStudentId === studentId}
-                        >
-                          {savingStudentId === studentId
-                            ? 'Saving...'
-                            : existingMark
-                              ? 'Update'
-                              : 'Save'}
-                        </Button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {effectiveComponents.map((component) => (
+                          <td className="px-3 py-3" key={component.name}>
+                            <input
+                              aria-label={`${component.name} marks for ${student.name}`}
+                              className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 xl:w-24 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
+                              inputMode="numeric"
+                              type="number"
+                              min="0"
+                              max={component.maxMarks}
+                              step="1"
+                              placeholder="0"
+                              value={values[studentId]?.[component.name] ?? ''}
+                              onChange={(event) =>
+                                updateValue(studentId, component.name, event.target.value)
+                              }
+                            />
+                          </td>
+                        ))}
+                        <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                          {hasAnyValue ? (
+                            <span>
+                              {Math.round(enteredSum)} <span className="text-xs font-normal text-slate-500 dark:text-[#8a919e]">/ {maxPossible}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs font-normal text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <Button
+                            className="px-3 py-1.5"
+                            onClick={() => saveOne(studentId)}
+                            disabled={savingAll || savingStudentId === studentId}
+                          >
+                            {savingStudentId === studentId
+                              ? 'Saving...'
+                              : existingMark
+                                ? 'Update'
+                                : 'Save'}
+                          </Button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
     </div>

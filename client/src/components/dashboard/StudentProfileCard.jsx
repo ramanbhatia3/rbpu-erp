@@ -100,7 +100,7 @@ function StudentProfileCard() {
   function renderField(field) {
     const value = profile[field.key] ?? ''
     const controlClassName =
-      'mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6]'
+      'mt-1.5 min-h-[2.625rem] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100 sm:py-2.5 sm:text-sm dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6]'
 
     return (
       <label
@@ -151,75 +151,77 @@ function StudentProfileCard() {
 
   return (
     <>
-      <Card>
-        <div>
-          <div className="flex items-start justify-between gap-4">
+      <div className={completedCount > 0 ? 'grid gap-5 lg:grid-cols-[21rem_minmax(0,1fr)] lg:items-start 2xl:grid-cols-[24rem_minmax(0,1fr)]' : ''}>
+        <Card>
+          <div>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">Student details</h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
+                  {completion === 100
+                    ? 'Your profile is complete.'
+                    : `${profileFields.length - completedCount} details left to complete your profile.`}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 dark:bg-[#1f2229] dark:text-[#d1d6e0]">
+                {completion}%
+              </span>
+            </div>
+            <div
+              aria-label={`Profile ${completion}% complete`}
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={completion}
+              className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-[#181b22]"
+              role="progressbar"
+            >
+              <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${completion}%` }} />
+            </div>
+            {missingFields.length > 0 && (
+              <p className="mt-2 text-xs text-slate-500 dark:text-[#8a919e]">
+                Next: {missingFields.join(', ')}
+              </p>
+            )}
+            <Button className="mt-4 w-full sm:w-auto lg:w-full" onClick={() => setIsOpen(true)} variant="secondary">
+              {completion === 100 ? 'Update details' : 'Complete profile'}
+            </Button>
+          </div>
+        </Card>
+
+        {completedCount > 0 && (
+          <Card className="space-y-5">
             <div>
-              <h2 className="text-lg font-bold text-slate-950">Student details</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                {completion === 100
-                  ? 'Your profile is complete.'
-                  : `${profileFields.length - completedCount} details left to complete your profile.`}
+              <h2 className="text-lg font-bold text-slate-950 dark:text-[#f1f3f6]">Details you’ve filled in</h2>
+              <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
+                Your saved student information.
               </p>
             </div>
-            <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 dark:bg-[#1f2229] dark:text-[#d1d6e0]">
-              {completion}%
-            </span>
-          </div>
-          <div
-            aria-label={`Profile ${completion}% complete`}
-            aria-valuemax={100}
-            aria-valuemin={0}
-            aria-valuenow={completion}
-            className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-[#181b22]"
-            role="progressbar"
-          >
-            <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${completion}%` }} />
-          </div>
-          {missingFields.length > 0 && (
-            <p className="mt-2 text-xs text-slate-500">
-              Next: {missingFields.join(', ')}
-            </p>
-          )}
-          <Button className="mt-4" onClick={() => setIsOpen(true)} variant="secondary">
-            {completion === 100 ? 'Update details' : 'Complete profile'}
-          </Button>
-        </div>
-      </Card>
+            {profileGroups.map(({ title, fields }) => {
+              const filledFields = fields.filter(({ key }) => isFilled(profile[key]))
+              if (!filledFields.length) return null
 
-      {completedCount > 0 && (
-        <Card className="space-y-5">
-          <div>
-            <h2 className="text-lg font-bold text-slate-950">Details you’ve filled in</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Your saved student information.
-            </p>
-          </div>
-          {profileGroups.map(({ title, fields }) => {
-            const filledFields = fields.filter(({ key }) => isFilled(profile[key]))
-            if (!filledFields.length) return null
-
-            return (
-              <section className="space-y-3" key={title}>
-                <h3 className="text-sm font-semibold text-slate-700 dark:text-[#d1d6e0]">{title}</h3>
-                <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {filledFields.map(({ key, label }) => (
-                    <div className="rounded-xl bg-slate-50 p-3 dark:border dark:border-[#20232a] dark:bg-[#101216]" key={key}>
-                      <dt className="text-xs font-medium text-slate-500 dark:text-[#8a919e]">{label}</dt>
-                      <dd className="mt-1 break-words text-sm font-semibold text-slate-900 dark:text-[#f1f3f6]">
-                        {displayProfileValue(key, profile[key])}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            )
-          })}
-        </Card>
-      )}
+              return (
+                <section className="space-y-3" key={title}>
+                  <h3 className="text-sm font-semibold text-slate-700 dark:text-[#d1d6e0]">{title}</h3>
+                  <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {filledFields.map(({ key, label }) => (
+                      <div className="rounded-xl bg-slate-50 p-3 dark:border dark:border-[#20232a] dark:bg-[#101216]" key={key}>
+                        <dt className="text-xs font-medium text-slate-500 dark:text-[#8a919e]">{label}</dt>
+                        <dd className="mt-1 break-words text-sm font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                          {displayProfileValue(key, profile[key])}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              )
+            })}
+          </Card>
+        )}
+      </div>
 
       <Modal
-        className="max-h-[85svh] overflow-y-auto"
+        className="max-w-2xl"
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         title="Student details"

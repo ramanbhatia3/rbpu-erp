@@ -67,7 +67,7 @@ function SuperAdminDashboard({ user }) {
         <EmptyState title="Overview unavailable" message={error} />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard label="Departments" value={departments.length} />
             <StatCard label="Teachers" value={overview.teachers.length} />
             <StatCard label="Classes" value={classes.length} />
@@ -75,13 +75,13 @@ function SuperAdminDashboard({ user }) {
           </div>
           <section className="space-y-4">
             <div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-[#f1f3f6]">Departments and class incharges</h2>
+              <h2 className="text-lg font-bold text-slate-900 sm:text-xl dark:text-[#f1f3f6]">Departments and class incharges</h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
                 Head of department, each class, its incharge, and assigned teachers.
               </p>
             </div>
             {departments.length ? (
-              <div className="grid gap-4 xl:grid-cols-2">
+              <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                 {departments.map((department) => {
                   const departmentClasses = sortClassesBySemester(classes.filter(
                     (schoolClass) => schoolClass.department?._id === department._id,

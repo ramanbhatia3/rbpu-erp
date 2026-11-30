@@ -68,6 +68,10 @@ function TimetablePage() {
   const [editForm, setEditForm] = useState({ day: '', period: '1', teacherId: '', roomId: '' })
   const [savingEntry, setSavingEntry] = useState(false)
   const [teachers, setTeachers] = useState([])
+  const [selectedDay, setSelectedDay] = useState(() => {
+    const todayName = new Date().toLocaleDateString('en-US', { weekday: 'long' })
+    return defaultDays.includes(todayName) ? todayName : 'Monday'
+  })
 
   useEffect(() => {
     let active = true
@@ -162,6 +166,7 @@ function TimetablePage() {
     () => (config?.workingDays?.length ? config.workingDays : defaultDays),
     [config],
   )
+  const activeAgendaDay = workingDays.includes(selectedDay) ? selectedDay : workingDays[0]
 
   const timeline = useMemo(() => {
     if (classData?.dayTimeline?.length) return classData.dayTimeline
@@ -382,10 +387,12 @@ function TimetablePage() {
           <FacultyAvailabilityTab user={user} configuration={config} dayTimeline={facultyDayTimeline} />
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
               <StatCard label="Weekly Periods" value={entries.length} />
               <StatCard label="Assigned Classes" value={uniqueClasses} />
-              <StatCard label="Lab Sessions" value={labCount} />
+              <div className="col-span-2 sm:col-span-1">
+                <StatCard label="Lab Sessions" value={labCount} />
+              </div>
             </div>
 
             {facultyTimetable === null ? (
@@ -395,48 +402,119 @@ function TimetablePage() {
                 </p>
               </Card>
             ) : entries.length ? (
-              <Card className="overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500 dark:border-[#242730] dark:text-[#8a919e]">
-                      <th className="px-3 py-3">Day</th>
-                      <th className="px-3 py-3">Period</th>
-                      <th className="px-3 py-3">Time</th>
-                      <th className="px-3 py-3">Class &amp; Dept</th>
-                      <th className="px-3 py-3">Subject</th>
-                      <th className="px-3 py-3">Room</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {facultyByDay.flatMap(({ day, periods }) =>
-                      periods.map((entry) => {
-                        const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
-                        return (
-                          <tr className="border-b border-slate-100 last:border-0 dark:border-[#1e2128]" key={entry._id}>
-                            <td className="px-3 py-3 font-semibold text-slate-800 dark:text-[#f1f3f6]">{day}</td>
-                            <td className="px-3 py-3 dark:text-[#d1d6e0]">Period {entry.period}</td>
-                            <td className="px-3 py-3 whitespace-nowrap dark:text-[#d1d6e0]">
-                              {entry.startTime} – {entry.endTime}
-                            </td>
-                            <td className="px-3 py-3 dark:text-[#d1d6e0]">
-                              {entry.classId ? formatClassLabel(entry.classId) : '—'}
-                              {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
-                            </td>
-                            <td className="px-3 py-3 dark:text-[#d1d6e0]">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium">{entry.subjectId?.name || '—'}</span>
-                                {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
-                                {isLab && <Badge color="yellow">Lab</Badge>}
+              <>
+                {/* Mobile / small-tablet day-grouped cards */}
+                <div className="space-y-4 md:hidden">
+                  <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                    {facultyByDay.map(({ day, periods }) => (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => setSelectedDay(day)}
+                        className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+                          activeAgendaDay === day
+                            ? 'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-600'
+                            : 'border-slate-200 bg-white text-slate-600 dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#b5bcc9]'
+                        }`}
+                      >
+                        {day.slice(0, 3)} ({periods.length})
+                      </button>
+                    ))}
+                  </div>
+                  <Card className="space-y-3">
+                    <h2 className="text-base font-bold text-slate-900 dark:text-[#f1f3f6]">
+                      {activeAgendaDay} Schedule
+                    </h2>
+                    {(() => {
+                      const daySlots = facultyByDay.find((item) => item.day === activeAgendaDay)?.periods || []
+                      return daySlots.length > 0 ? (
+                        <div className="space-y-2.5">
+                          {daySlots.map((entry) => {
+                            const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
+                            return (
+                              <div
+                                key={entry._id}
+                                className={`rounded-xl border p-3.5 ${
+                                  isLab
+                                    ? 'border-amber-200 bg-amber-50/70 dark:border-amber-500/35 dark:bg-amber-500/10'
+                                    : 'border-slate-200 bg-slate-50/70 dark:border-[#242730] dark:bg-[#101216]'
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                                    Period {entry.period} · {entry.startTime} – {entry.endTime}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
+                                    {isLab && <Badge color="yellow">Lab</Badge>}
+                                  </div>
+                                </div>
+                                <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                                  {entry.subjectId?.name || '—'}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-600 dark:text-[#b5bcc9]">
+                                  {entry.classId ? formatClassLabel(entry.classId) : '—'}
+                                  {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
+                                  {' · '}
+                                  {entry.roomId?.name || 'Room TBA'}
+                                </p>
                               </div>
-                            </td>
-                            <td className="px-3 py-3 dark:text-[#d1d6e0]">{entry.roomId?.name || '—'}</td>
-                          </tr>
-                        )
-                      }),
-                    )}
-                  </tbody>
-                </table>
-              </Card>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <p className="py-4 text-center text-sm text-slate-500 dark:text-[#8a919e]">
+                          No classes scheduled on {activeAgendaDay}.
+                        </p>
+                      )
+                    })()}
+                  </Card>
+                </div>
+
+                {/* Tablet / Laptop / Desktop table */}
+                <Card className="hidden overflow-x-auto md:block">
+                  <table className="min-w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500 dark:border-[#242730] dark:text-[#8a919e]">
+                        <th className="px-3 py-3">Day</th>
+                        <th className="px-3 py-3">Period</th>
+                        <th className="px-3 py-3">Time</th>
+                        <th className="px-3 py-3">Class &amp; Dept</th>
+                        <th className="px-3 py-3">Subject</th>
+                        <th className="px-3 py-3">Room</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {facultyByDay.flatMap(({ day, periods }) =>
+                        periods.map((entry) => {
+                          const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
+                          return (
+                            <tr className="border-b border-slate-100 last:border-0 dark:border-[#1e2128]" key={entry._id}>
+                              <td className="px-3 py-3 font-semibold text-slate-800 dark:text-[#f1f3f6]">{day}</td>
+                              <td className="px-3 py-3 dark:text-[#d1d6e0]">Period {entry.period}</td>
+                              <td className="px-3 py-3 whitespace-nowrap dark:text-[#d1d6e0]">
+                                {entry.startTime} – {entry.endTime}
+                              </td>
+                              <td className="px-3 py-3 dark:text-[#d1d6e0]">
+                                {entry.classId ? formatClassLabel(entry.classId) : '—'}
+                                {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
+                              </td>
+                              <td className="px-3 py-3 dark:text-[#d1d6e0]">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-medium">{entry.subjectId?.name || '—'}</span>
+                                  {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
+                                  {isLab && <Badge color="yellow">Lab</Badge>}
+                                </div>
+                              </td>
+                              <td className="px-3 py-3 dark:text-[#d1d6e0]">{entry.roomId?.name || '—'}</td>
+                            </tr>
+                          )
+                        }),
+                      )}
+                    </tbody>
+                  </table>
+                </Card>
+              </>
             ) : (
               <EmptyState
                 title="No published timetable periods yet"
@@ -493,20 +571,23 @@ function TimetablePage() {
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 print:hidden dark:border-[#242730]">
+      <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-200 pb-3 print:hidden dark:border-[#242730]">
         <Button
+          className="shrink-0"
           variant={adminTab === 'generator' ? 'primary' : 'secondary'}
           onClick={() => selectTab('generator')}
         >
           Generator &amp; Schedule
         </Button>
         <Button
+          className="shrink-0"
           variant={adminTab === 'versions' ? 'primary' : 'secondary'}
           onClick={() => selectTab('versions')}
         >
           Version History &amp; Diff
         </Button>
         <Button
+          className="shrink-0"
           variant={adminTab === 'faculty' ? 'primary' : 'secondary'}
           onClick={() => selectTab('faculty')}
         >
@@ -596,18 +677,18 @@ function TimetablePage() {
               )}
 
               {classData && (
-                <div className="grid gap-4 md:grid-cols-4">
-                  <Card>
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">Status</p>
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                  <Card className="p-3.5 sm:p-5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:text-xs dark:text-[#8a919e]">Status</p>
                     <div className="mt-2 flex items-center gap-2">
                       <Badge color={statusBadge.color}>{statusBadge.label}</Badge>
                     </div>
-                    <p className="mt-2 text-xs text-slate-500 dark:text-[#8a919e]">
+                    <p className="mt-2 truncate text-xs text-slate-500 dark:text-[#8a919e]">
                       {formatClassLabel(classData.class)}
                     </p>
                   </Card>
-                  <Card>
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">Enrolled Students</p>
+                  <Card className="p-3.5 sm:p-5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:text-xs dark:text-[#8a919e]">Enrolled Students</p>
                     <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
                       {classData.summary?.enrolledStudents || 0}
                     </p>
@@ -615,8 +696,8 @@ function TimetablePage() {
                       Active students in section
                     </p>
                   </Card>
-                  <Card>
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">Subjects</p>
+                  <Card className="p-3.5 sm:p-5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:text-xs dark:text-[#8a919e]">Subjects</p>
                     <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
                       {classData.summary?.subjects || 0}
                     </p>
@@ -624,8 +705,8 @@ function TimetablePage() {
                       Configured for this class
                     </p>
                   </Card>
-                  <Card>
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">Available Rooms</p>
+                  <Card className="p-3.5 sm:p-5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:text-xs dark:text-[#8a919e]">Available Rooms</p>
                     <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
                       {classData.summary?.rooms || 0}
                     </p>
@@ -672,93 +753,172 @@ function TimetablePage() {
           </div>
 
           {existingEntries.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="min-w-full border-separate border-spacing-1.5 text-left text-xs">
-                <thead>
-                  <tr>
-                    <th className="pb-2 pr-3 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">
-                      Day
-                    </th>
-                    {timeline.map((item) => (
-                      <th
-                        key={`${item.kind}-${item.period || item.name}-${item.startTime}`}
-                        className="min-w-32 pb-2 pr-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]"
+            <>
+              {/* Mobile day-by-day interactive agenda (< md) */}
+              <div className="space-y-3 md:hidden">
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                  {workingDays.map((day) => (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => setSelectedDay(day)}
+                      className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+                        activeAgendaDay === day
+                          ? 'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-600'
+                          : 'border-slate-200 bg-white text-slate-600 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#b5bcc9]'
+                      }`}
+                    >
+                      {day.slice(0, 3)}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-2.5">
+                  {timeline.map((slot) => {
+                    if (slot.kind !== 'period') {
+                      return (
+                        <div
+                          key={`${activeAgendaDay}-${slot.name}-${slot.startTime}`}
+                          className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-amber-50/70 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300"
+                        >
+                          <span>{slot.name}</span>
+                          {slot.startTime && <span>{slot.startTime} – {slot.endTime}</span>}
+                        </div>
+                      )
+                    }
+                    const entry = existingEntries.find(
+                      (item) => item.day === activeAgendaDay && item.period === slot.period,
+                    )
+                    const isLab = Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
+                    return entry ? (
+                      <button
+                        key={`${activeAgendaDay}-p${slot.period}`}
+                        type="button"
+                        onClick={() => openEditSlot(entry)}
+                        className={`w-full rounded-xl border p-3.5 text-left transition ${
+                          isLab
+                            ? 'border-amber-200 bg-amber-50 text-slate-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
+                            : 'border-blue-100 bg-blue-50 text-slate-800 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
+                        }`}
                       >
-                        <div>{item.kind === 'period' ? `Period ${item.period}` : item.name}</div>
-                        {item.startTime && (
-                          <div className="mt-0.5 text-[10px] font-medium normal-case text-slate-400 dark:text-[#68707f]">
-                            {item.startTime} – {item.endTime}
-                          </div>
-                        )}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {workingDays.map((day) => {
-                    const dayEntries = existingEntries.filter((entry) => entry.day === day)
-                    return (
-                      <tr key={day} className="align-top">
-                        <td className="py-2 pr-3 font-semibold text-slate-800 dark:text-[#f1f3f6]">
-                          {day}
-                        </td>
-                        {timeline.map((slot) => {
-                          if (slot.kind !== 'period') {
-                            return (
-                              <td key={`${day}-${slot.name}-${slot.startTime}`} className="pr-2">
-                                <div className="flex h-full min-h-16 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50/70 p-2 text-center text-[11px] font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
-                                  {slot.name}
-                                </div>
-                              </td>
-                            )
-                          }
-
-                          const entry = dayEntries.find((item) => item.period === slot.period)
-                          const isLab = Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
-
-                          return (
-                            <td key={`${day}-p${slot.period}`} className="pr-2">
-                              {entry ? (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditSlot(entry)}
-                                  className={`w-full rounded-xl border p-2.5 text-left transition hover:shadow-sm ${
-                                    isLab
-                                      ? 'border-amber-200 bg-amber-50 text-slate-800 hover:border-amber-400 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
-                                      : 'border-blue-100 bg-blue-50 text-slate-800 hover:border-blue-400 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
-                                  }`}
-                                >
-                                  <div className="flex items-start justify-between gap-1">
-                                    <p className="font-semibold text-slate-900 dark:text-white">
-                                      {entry.subjectId?.name || 'Subject'}
-                                    </p>
-                                    {isLab && (
-                                      <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
-                                        LAB
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="mt-1 text-slate-600 dark:text-[#b5bcc9]">
-                                    {entry.teacherId?.name || 'Teacher'}
-                                  </p>
-                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8a919e]">
-                                    {entry.roomId?.name || 'Room'}
-                                  </p>
-                                </button>
-                              ) : (
-                                <div className="flex min-h-16 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-400 dark:border-[#242730] dark:bg-[#101216] dark:text-[#68707f]">
-                                  Free
-                                </div>
-                              )}
-                            </td>
-                          )
-                        })}
-                      </tr>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                            Period {slot.period} {slot.startTime ? `· ${slot.startTime}–${slot.endTime}` : ''}
+                          </span>
+                          {isLab && (
+                            <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
+                              LAB
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                          {entry.subjectId?.name || 'Subject'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-600 dark:text-[#b5bcc9]">
+                          {entry.teacherId?.name || 'Teacher'} · {entry.roomId?.name || 'Room'}
+                        </p>
+                      </button>
+                    ) : (
+                      <div
+                        key={`${activeAgendaDay}-p${slot.period}`}
+                        className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-400 dark:border-[#242730] dark:bg-[#101216] dark:text-[#68707f]"
+                      >
+                        <span>Period {slot.period} {slot.startTime ? `· ${slot.startTime}–${slot.endTime}` : ''}</span>
+                        <span>Free</span>
+                      </div>
                     )
                   })}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              </div>
+
+              {/* Tablet / Laptop / Desktop weekly matrix (md+) */}
+              <div className="content-scroll hidden overflow-x-auto md:block">
+                <table className="min-w-full border-separate border-spacing-1 xl:border-spacing-1.5 text-left text-xs">
+                  <thead>
+                    <tr>
+                      <th className="sticky left-0 z-10 bg-white pb-2 pr-3 text-xs font-bold uppercase tracking-wider text-slate-500 dark:bg-[#15171c] dark:text-[#8a919e]">
+                        Day
+                      </th>
+                      {timeline.map((item) => (
+                        <th
+                          key={`${item.kind}-${item.period || item.name}-${item.startTime}`}
+                          className="min-w-[6rem] pb-2 pr-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 xl:min-w-[6.75rem] 2xl:min-w-32 dark:text-[#8a919e]"
+                        >
+                          <div>{item.kind === 'period' ? `Period ${item.period}` : item.name}</div>
+                          {item.startTime && (
+                            <div className="mt-0.5 text-[10px] font-medium normal-case text-slate-400 dark:text-[#68707f]">
+                              {item.startTime} – {item.endTime}
+                            </div>
+                          )}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workingDays.map((day) => {
+                      const dayEntries = existingEntries.filter((entry) => entry.day === day)
+                      return (
+                        <tr key={day} className="align-top">
+                          <td className="sticky left-0 z-10 bg-white py-2 pr-3 font-semibold text-slate-800 dark:bg-[#15171c] dark:text-[#f1f3f6]">
+                            {day}
+                          </td>
+                          {timeline.map((slot) => {
+                            if (slot.kind !== 'period') {
+                              return (
+                                <td key={`${day}-${slot.name}-${slot.startTime}`} className="pr-1.5">
+                                  <div className="flex h-full min-h-16 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50/70 p-2 text-center text-[11px] font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+                                    {slot.name}
+                                  </div>
+                                </td>
+                              )
+                            }
+
+                            const entry = dayEntries.find((item) => item.period === slot.period)
+                            const isLab = Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
+
+                            return (
+                              <td key={`${day}-p${slot.period}`} className="pr-1.5">
+                                {entry ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditSlot(entry)}
+                                    className={`w-full rounded-xl border p-2 text-left transition hover:shadow-sm xl:p-2.5 ${
+                                      isLab
+                                        ? 'border-amber-200 bg-amber-50 text-slate-800 hover:border-amber-400 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
+                                        : 'border-blue-100 bg-blue-50 text-slate-800 hover:border-blue-400 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-1">
+                                      <p className="font-semibold text-slate-900 dark:text-white">
+                                        {entry.subjectId?.name || 'Subject'}
+                                      </p>
+                                      {isLab && (
+                                        <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
+                                          LAB
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="mt-1 text-slate-600 dark:text-[#b5bcc9]">
+                                      {entry.teacherId?.name || 'Teacher'}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8a919e]">
+                                      {entry.roomId?.name || 'Room'}
+                                    </p>
+                                  </button>
+                                ) : (
+                                  <div className="flex min-h-16 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-400 dark:border-[#242730] dark:bg-[#101216] dark:text-[#68707f]">
+                                    Free
+                                  </div>
+                                )}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           ) : (
             <EmptyState
               title="No timetable generated yet"

@@ -33,7 +33,8 @@
 @layer base {
   :root {
     color-scheme: light;
-    font-size: 90%;
+    /* Mobile first: 16px base prevents iOS focus zoom and boosts small-screen readability */
+    font-size: 100%;
     --ink: #171b23;
     --paper: #f1f3f6;
     --cream: #e9edf2;
@@ -151,16 +152,43 @@
     --color-orange-800: #fed7aa;
   }
 
+  /* Screen-tier typography calibration across phones, tablets, 14" laptops, 15.6" laptops & large displays */
+  @media (min-width: 48rem) {
+    :root {
+      font-size: 93.75%;
+    }
+  }
+
+  @media (min-width: 80rem) {
+    :root {
+      font-size: 90%;
+    }
+  }
+
+  @media (min-width: 96rem) {
+    :root {
+      font-size: 95%;
+    }
+  }
+
+  @media (min-width: 120rem) {
+    :root {
+      font-size: 100%;
+    }
+  }
+
   body {
     min-width: 320px;
-    min-height: 100vh;
+    min-height: 100dvh;
     margin: 0;
     background-color: var(--bg-main);
     color: var(--text-main);
     font-family: var(--font-sans);
     transition: background-color 0.25s ease, color 0.25s ease;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
+    overflow-x: clip;
   }
 
   h1,
@@ -237,14 +265,16 @@
 
 @media (min-width: 48rem) {
   .login-frame {
-    height: min(42rem, calc(100svh - 2rem));
+    min-height: min(36rem, calc(100dvh - 2rem));
+    max-height: min(44rem, calc(100dvh - 2rem));
   }
 }
 
-@media (max-height: 42rem) and (min-width: 48rem) {
+@media (max-height: 45rem) and (min-width: 48rem) {
   .login-frame {
     height: auto;
-    min-height: calc(100svh - 2rem);
+    min-height: min(32rem, calc(100dvh - 1.5rem));
+    max-height: none;
   }
 
   .login-form {
@@ -254,6 +284,15 @@
   .login-heading {
     margin-bottom: 0.75rem;
   }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .table-row-hover tbody tr {
@@ -304,20 +343,33 @@
 
 .content-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #242730 transparent;
+  scrollbar-color: var(--color-slate-300) transparent;
 }
 
 .content-scroll::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 .content-scroll::-webkit-scrollbar-thumb {
-  background: #242730;
+  background: var(--color-slate-300);
   border-radius: 9999px;
 }
 
 .content-scroll::-webkit-scrollbar-thumb:hover {
-  background: #343844;
+  background: var(--color-slate-400);
+}
+
+.dark .content-scroll {
+  scrollbar-color: #2b2f3a transparent;
+}
+
+.dark .content-scroll::-webkit-scrollbar-thumb {
+  background: #2b2f3a;
+}
+
+.dark .content-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3a404f;
 }
 
 .dark .bg-white {

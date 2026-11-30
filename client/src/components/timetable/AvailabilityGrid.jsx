@@ -84,11 +84,11 @@ function AvailabilityGrid({
         )}
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="content-scroll overflow-x-auto">
         <table className="min-w-full border-separate border-spacing-1 text-left text-xs">
           <thead>
             <tr>
-              <th className="py-1.5 pr-2 font-bold uppercase tracking-wide text-slate-500 dark:text-[#8a919e]">
+              <th className="sticky left-0 z-10 bg-white py-1.5 pr-2 font-bold uppercase tracking-wide text-slate-500 dark:bg-[#15171c] dark:text-[#8a919e]">
                 Day
               </th>
               {periods.map((item) => (
@@ -109,7 +109,7 @@ function AvailabilityGrid({
           <tbody>
             {workingDays.map((day) => (
               <tr key={day}>
-                <td className="py-1 pr-2 font-semibold text-slate-800 dark:text-[#f1f3f6]">
+                <td className="sticky left-0 z-10 bg-white py-1 pr-2 font-semibold text-slate-800 dark:bg-[#15171c] dark:text-[#f1f3f6]">
                   {day}
                 </td>
                 {periods.map((item) => {

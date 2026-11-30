@@ -979,19 +979,19 @@ function DepartmentList({ departments, classes, search, onSearch, onAddDepartmen
           <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">Departments</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">Choose a department to view its classes.</p>
         </div>
-        <Button onClick={onAddDepartment}>Add department</Button>
+        <Button className="w-full sm:w-auto" onClick={onAddDepartment}>Add department</Button>
       </div>
       <Card>
         <Input id="department-search" label="Search departments" type="search" placeholder="Search by name, code, or HOD..." value={search} onChange={(event) => onSearch(event.target.value)} />
       </Card>
       {departments.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {departments.map((department) => {
             const classCount = classes.filter(
               (item) => String(item.department?._id || item.department) === department._id,
             ).length
             return (
-              <Card className="space-y-4" key={department._id}>
+              <Card className="flex flex-col justify-between space-y-4" key={department._id}>
                 <div>
                   <h2 className="text-lg font-bold text-slate-900 dark:text-[#f1f3f6]">{department.name}</h2>
                   <div className="mt-2 flex items-center gap-2">
@@ -1000,9 +1000,9 @@ function DepartmentList({ departments, classes, search, onSearch, onAddDepartmen
                   </div>
                   <p className="mt-2 text-sm text-slate-600 dark:text-[#b5bcc9]">HOD: <span className="font-medium text-slate-800 dark:text-[#e2e6ed]">{department.hod?.name || 'Not assigned'}</span></p>
                 </div>
-                <div className="flex flex-wrap gap-2 border-t border-slate-100 dark:border-[#242730] pt-4">
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4 dark:border-[#242730]">
                   <Link
-                    className="inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    className="inline-flex min-h-[2.5rem] items-center rounded-xl bg-blue-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                     to={`/dashboard/superadmin/departments/${department._id}`}
                   >
                     Open department
@@ -1058,9 +1058,9 @@ function DepartmentDetail({
         </div>
       </div>
       {classes.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {classes.map((classItem) => (
-            <Card className="space-y-4" key={classItem._id}>
+            <Card className="flex flex-col justify-between space-y-4" key={classItem._id}>
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-[#f1f3f6]">{formatClassLabel(classItem)}</h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">Academic year {classItem.academicYear}</p>
@@ -1068,9 +1068,9 @@ function DepartmentDetail({
                   Class incharge: <span className="font-medium text-slate-800 dark:text-[#e2e6ed]">{classItem.advisor?.name || 'Not assigned'}</span>
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 border-t border-slate-100 dark:border-[#242730] pt-4">
+              <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4 dark:border-[#242730]">
                 <Link
-                  className="inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                  className="inline-flex min-h-[2.5rem] items-center rounded-xl bg-blue-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                   to={`/dashboard/superadmin/departments/${department._id}/classes/${classItem._id}`}
                 >
                   Open class
@@ -1095,13 +1095,13 @@ function DepartmentDetail({
               Configure classrooms and labs available to {department.code} before generating timetables ({activeRoomsCount} of {rooms.length} available).
             </p>
           </div>
-          <Button onClick={onAddRoom}>Add room</Button>
+          <Button className="w-full shrink-0 sm:w-auto" onClick={onAddRoom}>Add room</Button>
         </div>
 
         {roomsLoading ? (
           <Loader label="Loading rooms..." />
         ) : rooms.length ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {rooms.map((room) => {
               const isSharedFromOther =
                 String(room.department?._id || room.department) !== department._id
@@ -1218,9 +1218,9 @@ function ClassDetail({
       ) : error ? (
         <EmptyState title="Unable to load class details" message={error} action={<Button onClick={onRetry}>Try again</Button>} />
       ) : (
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div className="grid gap-5 lg:grid-cols-2">
           <Card className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-[#f1f3f6]">Students</h2>
                 <p className="text-sm text-slate-500 dark:text-[#8a919e]">{students.length} active students enrolled</p>
@@ -1245,7 +1245,7 @@ function ClassDetail({
           </Card>
 
           <Card className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-[#f1f3f6]">Subjects and teachers</h2>
                 <p className="text-sm text-slate-500 dark:text-[#8a919e]">{subjects.length} subjects assigned to this class</p>

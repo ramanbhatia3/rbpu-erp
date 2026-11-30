@@ -446,50 +446,87 @@ function TeacherAttendancePage() {
                 message="There are no active student accounts assigned to this class."
               />
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-[#242730]">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-sm dark:divide-[#242730]">
-                  <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-[#101216] dark:text-[#8a919e]">
-                    <tr>
-                      <th className="px-4 py-3 font-semibold">Student</th>
-                      <th className="px-4 py-3 font-semibold">Roll number</th>
-                      <th className="px-4 py-3 font-semibold">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white text-slate-700 dark:divide-[#1e2128] dark:bg-[#15171c] dark:text-[#d1d6e0]">
-                    {students.map((student) => (
-                      <tr key={student._id}>
-                        <td className="px-4 py-3 font-medium text-slate-900 dark:text-[#f1f3f6]">{student.name}</td>
-                        <td className="px-4 py-3 text-slate-600 dark:text-[#b5bcc9]">{student.rollNo || '—'}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex gap-2">
-                            {['present', 'absent'].map((status) => (
-                              <button
-                                aria-pressed={attendance[student._id] === status}
-                                className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
-                                  attendance[student._id] === status
-                                    ? status === 'present'
-                                      ? 'bg-green-600 text-white'
-                                      : 'bg-red-600 text-white'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#181b22] dark:text-[#b5bcc9] dark:hover:bg-[#22252c]'
-                                }`}
-                                key={status}
-                                type="button"
-                                onClick={() => setStudentStatus(student._id, status)}
-                              >
-                                {status}
-                              </button>
-                            ))}
-                          </div>
-                        </td>
+              <>
+                {/* Mobile touch-friendly marking cards (< sm) */}
+                <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 sm:hidden dark:divide-[#242730] dark:border-[#242730]">
+                  {students.map((student) => (
+                    <div className="flex flex-col gap-3 p-3.5" key={student._id}>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="font-semibold text-slate-900 dark:text-[#f1f3f6]">{student.name}</p>
+                        <span className="shrink-0 text-xs font-medium text-slate-500 dark:text-[#8a919e]">
+                          {student.rollNo || 'No roll no'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {['present', 'absent'].map((status) => (
+                          <button
+                            aria-pressed={attendance[student._id] === status}
+                            className={`min-h-10 rounded-xl px-3 py-2 text-xs font-semibold capitalize transition ${
+                              attendance[student._id] === status
+                                ? status === 'present'
+                                  ? 'bg-green-600 text-white shadow-sm'
+                                  : 'bg-red-600 text-white shadow-sm'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#181b22] dark:text-[#b5bcc9] dark:hover:bg-[#22252c]'
+                            }`}
+                            key={status}
+                            type="button"
+                            onClick={() => setStudentStatus(student._id, status)}
+                          >
+                            {status}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Tablet / Laptop / Desktop table (sm+) */}
+                <div className="content-scroll hidden overflow-x-auto rounded-xl border border-slate-200 sm:block dark:border-[#242730]">
+                  <table className="min-w-full divide-y divide-slate-200 text-left text-sm dark:divide-[#242730]">
+                    <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-[#101216] dark:text-[#8a919e]">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Student</th>
+                        <th className="px-4 py-3 font-semibold">Roll number</th>
+                        <th className="px-4 py-3 font-semibold">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white text-slate-700 dark:divide-[#1e2128] dark:bg-[#15171c] dark:text-[#d1d6e0]">
+                      {students.map((student) => (
+                        <tr key={student._id}>
+                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-[#f1f3f6]">{student.name}</td>
+                          <td className="px-4 py-3 text-slate-600 dark:text-[#b5bcc9]">{student.rollNo || '—'}</td>
+                          <td className="px-4 py-3">
+                            <div className="flex gap-2">
+                              {['present', 'absent'].map((status) => (
+                                <button
+                                  aria-pressed={attendance[student._id] === status}
+                                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
+                                    attendance[student._id] === status
+                                      ? status === 'present'
+                                        ? 'bg-green-600 text-white'
+                                        : 'bg-red-600 text-white'
+                                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#181b22] dark:text-[#b5bcc9] dark:hover:bg-[#22252c]'
+                                  }`}
+                                  key={status}
+                                  type="button"
+                                  onClick={() => setStudentStatus(student._id, status)}
+                                >
+                                  {status}
+                                </button>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
 
-            <div className="flex justify-end border-t border-slate-100 pt-4">
+            <div className="flex justify-end border-t border-slate-100 pt-4 dark:border-[#242730]">
               <Button
+                className="w-full sm:w-auto"
                 type="submit"
                 disabled={submitting || studentsLoading || students.length === 0 || !selectedSubjectId}
               >
@@ -559,35 +596,35 @@ function TeacherAttendancePage() {
           if (!savingEdit) setEditingAttendance(null)
         }}
         title="Edit attendance"
-        className="max-h-[90vh] max-w-2xl overflow-y-auto"
+        className="max-w-2xl"
       >
         {editingAttendance && (
           <form className="space-y-4" onSubmit={saveAttendanceEdit}>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600 dark:text-[#b5bcc9]">
               <span>{displayDate(editingAttendance.date)}</span>
               <Badge color="blue">Lecture {editingAttendance.lectureNo}</Badge>
               <span>{editingAttendance.subject?.name}</span>
             </div>
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto">
+            <div className="content-scroll max-h-[50dvh] space-y-2 overflow-y-auto pr-1">
               {editRecords.map((record) => (
                 <div
-                  className="flex flex-col gap-3 rounded-lg border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#242730]"
                   key={record.student}
                 >
                   <div>
-                    <p className="text-sm font-medium text-slate-800">{record.name}</p>
-                    <p className="text-xs text-slate-500">{record.rollNo || 'No roll number'}</p>
+                    <p className="text-sm font-medium text-slate-800 dark:text-[#f1f3f6]">{record.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-[#8a919e]">{record.rollNo || 'No roll number'}</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:flex">
                     {['present', 'absent'].map((status) => (
                       <button
                         aria-pressed={record.status === status}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize ${
+                        className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
                           record.status === status
                             ? status === 'present'
                               ? 'bg-green-600 text-white'
                               : 'bg-red-600 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#181b22] dark:text-[#b5bcc9] dark:hover:bg-[#22252c]'
                         }`}
                         key={status}
                         type="button"
@@ -600,7 +637,7 @@ function TeacherAttendancePage() {
                 </div>
               ))}
             </div>
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-[#242730]">
               <Button
                 variant="secondary"
                 onClick={() => setEditingAttendance(null)}

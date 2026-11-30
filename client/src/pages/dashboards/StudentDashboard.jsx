@@ -75,31 +75,31 @@ function StudentDashboard({ user }) {
         subtitle="Your academic progress, at a glance."
       />
 
-      <section className="relative overflow-hidden rounded-[1.6rem] bg-[#171b22] px-6 py-6 text-white shadow-[0_20px_45px_rgba(17,24,39,0.14)] sm:px-8">
+      <section className="relative overflow-hidden rounded-[1.5rem] bg-[#171b22] px-5 py-5 text-white shadow-[0_20px_45px_rgba(17,24,39,0.14)] sm:px-7 sm:py-6 lg:px-8 dark:border dark:border-[#242730]">
         <div aria-hidden="true" className="absolute -right-20 -top-32 h-80 w-80 rounded-full border-[42px] border-white/[0.035]" />
-        <div className="relative flex flex-wrap items-center gap-x-8 gap-y-5">
-          <div className="flex min-w-0 flex-1 items-center gap-4">
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-lime-300 text-lg font-extrabold text-slate-950 dark:text-neutral-900">
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+          <div className="flex min-w-0 flex-1 items-center gap-3.5 sm:gap-4">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-lime-300 text-base font-extrabold text-slate-950 sm:h-14 sm:w-14 sm:text-lg dark:text-neutral-900">
               {initials}
             </span>
             <div className="min-w-0">
-              <p className="truncate text-xl font-bold tracking-tight">{fullName}</p>
-              <p className="mt-1 truncate text-sm text-slate-300">
+              <p className="truncate text-lg font-bold tracking-tight sm:text-xl">{fullName}</p>
+              <p className="mt-0.5 truncate text-xs text-slate-300 sm:mt-1 sm:text-sm">
                 {classDetails.error
                   ? 'Class details unavailable'
                   : getStudentClassLabel(classDetails.classRecord, user)}
               </p>
             </div>
           </div>
-          <div className="min-w-28">
+          <div className="flex items-center justify-between border-t border-white/10 pt-3 sm:block sm:min-w-28 sm:border-0 sm:pt-0 sm:text-right">
             <p className="text-xs font-medium text-slate-400">Roll no</p>
-            <p className="mt-1 text-base font-semibold">{user.rollNo || '—'}</p>
+            <p className="text-sm font-semibold sm:mt-1 sm:text-base">{user.rollNo || '—'}</p>
           </div>
         </div>
         {classDetails.error && (
           <p className="relative mt-2 text-xs text-amber-200">{classDetails.error}</p>
         )}
-        <div className="relative mt-5 border-t border-dashed border-white/20 pt-4 text-sm text-slate-300">
+        <div className="relative mt-4 border-t border-dashed border-white/20 pt-3.5 text-xs text-slate-300 sm:mt-5 sm:pt-4 sm:text-sm">
           Rayat Bahra Professional University
         </div>
       </section>

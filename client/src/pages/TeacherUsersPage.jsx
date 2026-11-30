@@ -282,7 +282,7 @@ function TeacherUsersPage() {
             <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">Teacher Management</h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">Create and manage teacher accounts.</p>
           </div>
-          <Button onClick={openCreate}>Add Teacher</Button>
+          <Button className="w-full sm:w-auto" onClick={openCreate}>Add Teacher</Button>
         </div>
 
         <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -327,7 +327,7 @@ function TeacherUsersPage() {
           <EmptyState title="Unable to load teachers" message={loadError} action={<Button onClick={refreshUsers}>Try again</Button>} />
         ) : users.length ? (
           <Card className="overflow-hidden p-0">
-            <Table columns={columns} rows={users} getRowKey={(user) => user._id} />
+            <Table borderless stickyFirstCol columns={columns} rows={users} getRowKey={(user) => user._id} />
           </Card>
         ) : (
           <EmptyState title="No teachers found" message="Try adjusting the filters or add a new teacher." />

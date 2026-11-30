@@ -69,10 +69,17 @@ function NotificationBell() {
         setOpen(false)
       }
     }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') setOpen(false)
+    }
     if (open) {
       document.addEventListener('mousedown', handleOutsideClick)
+      window.addEventListener('keydown', handleKeyDown)
     }
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
   }, [open])
 
   function toggleDropdown() {
@@ -121,11 +128,11 @@ function NotificationBell() {
         type="button"
         aria-label={`Notifications (${unreadCount} unread)`}
         onClick={toggleDropdown}
-        className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-slate-300 dark:hover:border-blue-500/40 dark:hover:bg-[#22252c] dark:hover:text-blue-300"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:h-10 sm:w-10 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-slate-300 dark:hover:border-blue-500/40 dark:hover:bg-[#22252c] dark:hover:text-blue-300"
       >
         <svg
           aria-hidden="true"
-          className="h-5 w-5"
+          className="h-[18px] w-[18px] sm:h-5 sm:w-5"
           fill="none"
           stroke="currentColor"
           strokeLinecap="round"
@@ -144,7 +151,7 @@ function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-96 dark:border-[#242730] dark:bg-[#13151a]">
+        <div className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 dark:border-[#242730] dark:bg-[#13151a]">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-[#242730]">
             <div>
               <p className="text-sm font-bold text-slate-900 dark:text-[#f1f3f6]">Notifications</p>
@@ -164,7 +171,7 @@ function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-[#20232c]">
+          <div className="content-scroll max-h-[70dvh] divide-y divide-slate-100 overflow-y-auto sm:max-h-96 dark:divide-[#20232c]">
             {notifications.length > 0 ? (
               notifications.map((item) => (
                 <button
