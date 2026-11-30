@@ -20,6 +20,27 @@ function getId(value) {
   return String(value?._id || value || '')
 }
 
+function normalizeUnitsInput(rawUnits) {
+  if (!Array.isArray(rawUnits)) return []
+  const normalized = []
+  for (const unit of rawUnits) {
+    if (!unit) continue
+    const topics = Array.isArray(unit.topics)
+      ? unit.topics.map((topic) => String(topic || '').trim()).filter(Boolean)
+      : typeof unit.topics === 'string'
+        ? unit.topics.split(/[\r\n,;]+/).map((topic) => topic.trim()).filter(Boolean)
+        : []
+    const title = String(unit.title || '').trim()
+    if (!title && topics.length === 0) continue
+    normalized.push({
+      title: title || `Unit ${normalized.length + 1}`,
+      topics,
+      hours: Math.max(0, Number(unit.hours || 0)),
+    })
+  }
+  return normalized
+}
+
 async function loadClassContext(classId) {
   const [classRecord, settings, ttConfig] = await Promise.all([
     Class.findById(classId).populate('department', 'name code'),
@@ -47,6 +68,11 @@ async function loadClassContext(classId) {
     departmentId,
     academicYear,
     settings,
+    lectureDefaults: {
+      minSemesterLectures: Number(settings?.minSemesterLectures || 45),
+      defaultTheoryWeeklyLectures: Math.max(4, Number(settings?.defaultTheoryWeeklyLectures || 4)),
+      defaultLabWeeklyLectures: Math.max(2, Number(settings?.defaultLabWeeklyLectures || 2)),
+    },
     workingDays: ttConfig?.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
     lectureDurationMinutes: ttConfig?.lectureDuration || 50,
     nonTeachingEvents,
@@ -105,11 +131,22 @@ async function extractSyllabus(req, res, next) {
         }
       }
 
+      const isLabItem = Boolean(
+        matched?.isLab || matched?.type === 'Lab' || matched?.type === 'Practical' ||
+        matched?.type === 'Project' || matched?.type === 'Training' ||
+        item.type === 'Lab' || item.type === 'Practical' || item.type === 'Project' ||
+        /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${item.code || ''} ${item.name || ''}`),
+      )
+      const minWeeklyFloor = isLabItem ? 2 : 4
+      const fallbackWeekly = isLabItem
+        ? Math.max(2, context.lectureDefaults.defaultLabWeeklyLectures)
+        : Math.max(4, context.lectureDefaults.defaultTheoryWeeklyLectures)
+
       return {
         ...item,
         subject: matched?._id || '',
-        minimumLectures: calc ? calc.minimumLectures : 0,
-        weeklyTarget: calc ? calc.weeklyTarget : 0,
+        minimumLectures: calc ? calc.minimumLectures : context.lectureDefaults.minSemesterLectures,
+        weeklyTarget: Math.max(minWeeklyFloor, matched?.weeklyPeriods || (calc ? calc.weeklyTarget : fallbackWeekly)),
       }
     })
 
@@ -124,6 +161,7 @@ async function extractSyllabus(req, res, next) {
       semesterWindow: context.defaultWindow,
       lectureDurationMinutes: context.lectureDurationMinutes,
       workingDays: context.workingDays,
+      lectureDefaults: context.lectureDefaults,
     })
   } catch (error) {
     return next(error)
@@ -132,7 +170,7 @@ async function extractSyllabus(req, res, next) {
 
 async function calculateLectureRequirements(req, res, next) {
   try {
-    const { classId, requiredHours, semesterStartDate, semesterEndDate } = req.body
+    const { classId, requiredHours, minimumLectures, semesterStartDate, semesterEndDate } = req.body
     const context = await loadClassContext(classId)
     if (context.error) {
       return res.status(404).json({ message: context.error })
@@ -144,12 +182,14 @@ async function calculateLectureRequirements(req, res, next) {
       workingDays: context.workingDays,
       nonTeachingEvents: context.nonTeachingEvents,
       requiredHours: Number(requiredHours || 0),
+      minimumLecturesOverride: Number(minimumLectures || 0),
       lectureDurationMinutes: context.lectureDurationMinutes,
     })
 
     return res.json({
       calculation,
       holidayCount: context.nonTeachingEvents.length,
+      lectureDefaults: context.lectureDefaults,
     })
   } catch (error) {
     return res.status(400).json({ message: error.message })
@@ -190,10 +230,20 @@ async function approveSyllabusPlan(req, res, next) {
         })
       }
 
-      const requiredHours = Number(item.requiredHours)
-      if (!Number.isFinite(requiredHours) || requiredHours <= 0) {
+      const rawHours = Number(item.requiredHours || 0)
+      const rawMinLectures = Number(item.minimumLectures || 0)
+      const isLabSub = Boolean(
+        subjectRecord.isLab ||
+        subjectRecord.type === 'Lab' ||
+        subjectRecord.type === 'Practical' ||
+        subjectRecord.type === 'Project' ||
+        subjectRecord.type === 'Training' ||
+        /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${subjectRecord.code || ''} ${subjectRecord.name || ''}`),
+      )
+
+      if (rawHours <= 0 && rawMinLectures <= 0) {
         return res.status(400).json({
-          message: `Enter valid required teaching hours (> 0) for ${subjectRecord.name}.`,
+          message: `Enter either minimum semester lectures (>= 1) or required teaching hours (> 0) for ${subjectRecord.name}.`,
         })
       }
 
@@ -202,28 +252,38 @@ async function approveSyllabusPlan(req, res, next) {
         semesterEndDate: endStr,
         workingDays: context.workingDays,
         nonTeachingEvents: context.nonTeachingEvents,
-        requiredHours,
+        requiredHours: rawHours > 0 ? rawHours : 0,
+        minimumLecturesOverride: rawHours <= 0 ? rawMinLectures : 0,
         lectureDurationMinutes: context.lectureDurationMinutes,
       })
 
-      const finalMinimumLectures = item.minimumLectures !== undefined && Number(item.minimumLectures) > 0
-        ? Math.round(Number(item.minimumLectures))
-        : calc.minimumLectures
+      const finalMinimumLectures = rawMinLectures > 0
+        ? Math.round(rawMinLectures)
+        : (calc.minimumLectures || context.lectureDefaults.minSemesterLectures)
+      const minWeeklyFloor = isLabSub ? 2 : 4
+      const fallbackWeekly = Math.max(
+        minWeeklyFloor,
+        subjectRecord.weeklyPeriods || (
+          isLabSub
+            ? context.lectureDefaults.defaultLabWeeklyLectures
+            : context.lectureDefaults.defaultTheoryWeeklyLectures
+        ),
+      )
       const finalWeeklyTarget = item.weeklyTarget !== undefined && Number(item.weeklyTarget) > 0
-        ? Math.round(Number(item.weeklyTarget))
-        : calc.weeklyTarget
+        ? Math.max(minWeeklyFloor, Math.round(Number(item.weeklyTarget)))
+        : Math.max(minWeeklyFloor, fallbackWeekly || calc.weeklyTarget)
 
       savedSyllabusSubjects.push({
         subject: subjectRecord._id,
         name: subjectRecord.name,
         code: subjectRecord.code,
         type: subjectRecord.type,
-        requiredHours,
+        requiredHours: calc.requiredHours,
         minimumLectures: finalMinimumLectures,
         weeklyTarget: finalWeeklyTarget,
         requiresConsecutivePeriods: Boolean(subjectRecord.requiresConsecutivePeriods),
         consecutivePeriodCount: Number(subjectRecord.consecutivePeriodCount || 1),
-        units: Array.isArray(item.units) ? item.units : [],
+        units: normalizeUnitsInput(item.units),
         needsManualReview: false,
       })
 
@@ -258,6 +318,7 @@ async function approveSyllabusPlan(req, res, next) {
         workingDays: context.workingDays,
         nonTeachingEvents: context.nonTeachingEvents,
         requiredHours: sub.requiredHours,
+        minimumLecturesOverride: sub.minimumLectures,
         lectureDurationMinutes: context.lectureDurationMinutes,
       })
 
@@ -326,12 +387,22 @@ async function listSyllabi(req, res, next) {
         Subject.find({ teacher: req.user._id }).distinct('class'),
       ])
       filter.class = { $in: [...new Set([...advisedClasses, ...taughtClasses])] }
+    } else if (req.user.role === 'student') {
+      if (!req.user.class) {
+        return res.json({ syllabi: [] })
+      }
+      filter.class = req.user.class
     }
 
     const syllabi = await Syllabus.find(filter)
       .populate('department', 'name code')
       .populate('class', 'name semester section academicYear')
       .populate('approvedBy', 'name')
+      .populate({
+        path: 'subjects.subject',
+        select: 'name code type isLab weeklyPeriods roomType teacher',
+        populate: { path: 'teacher', select: 'name email' },
+      })
       .sort({ createdAt: -1 })
 
     return res.json({ syllabi })
@@ -350,15 +421,31 @@ async function getSyllabusProgress(req, res, next) {
     if (req.user.role === 'teacher') {
       const teacherSubjects = await Subject.find({ teacher: req.user._id }).distinct('_id')
       filter.subject = { $in: teacherSubjects }
+    } else if (req.user.role === 'student') {
+      if (!req.user.class) {
+        return res.json({
+          plans: [],
+          summary: {
+            totalPlans: 0,
+            behindScheduleCount: 0,
+            onTrackCount: 0,
+            averageCompletionPercentage: 0,
+          },
+        })
+      }
+      filter.class = req.user.class
+      delete filter.department
+      delete filter.semester
     }
 
     const [plans, ttConfig, allHolidays] = await Promise.all([
       SubjectLecturePlan.find(filter)
         .populate('department', 'name code')
         .populate('class', 'name semester section academicYear')
+        .populate('syllabus', 'subjects')
         .populate({
           path: 'subject',
-          select: 'name code type weeklyPeriods isLab teacher',
+          select: 'name code type weeklyPeriods isLab roomType teacher',
           populate: { path: 'teacher', select: 'name email' },
         })
         .populate('completionLogs.markedBy', 'name')
@@ -368,10 +455,23 @@ async function getSyllabusProgress(req, res, next) {
     ])
 
     const classIds = [...new Set(plans.map((p) => getId(p.class)).filter(Boolean))]
-    const timetableCounts = await Timetable.aggregate([
-      { $match: { classId: { $in: classIds.map((id) => new mongoose.Types.ObjectId(id)) }, status: { $in: ['draft', 'published'] } } },
-      { $group: { _id: { classId: '$classId', subjectId: '$subjectId' }, weeklyPeriods: { $sum: 1 } } },
+    const [timetableCounts, fallbackSyllabi] = await Promise.all([
+      Timetable.aggregate([
+        { $match: { classId: { $in: classIds.map((id) => new mongoose.Types.ObjectId(id)) }, status: { $in: ['draft', 'published'] } } },
+        { $group: { _id: { classId: '$classId', subjectId: '$subjectId' }, weeklyPeriods: { $sum: 1 } } },
+      ]),
+      classIds.length > 0
+        ? Syllabus.find({ class: { $in: classIds } }).select('class subjects').sort({ createdAt: -1 }).lean()
+        : Promise.resolve([]),
     ])
+
+    const latestSyllabusByClass = new Map()
+    for (const syl of fallbackSyllabi) {
+      const key = getId(syl.class)
+      if (key && !latestSyllabusByClass.has(key)) {
+        latestSyllabusByClass.set(key, syl.subjects || [])
+      }
+    }
 
     const plannedWeeklyMap = new Map()
     for (const row of timetableCounts) {
@@ -401,12 +501,21 @@ async function getSyllabusProgress(req, res, next) {
           workingDays,
           nonTeachingEvents: relevantHolidays,
           requiredHours: plan.requiredHours,
+          minimumLecturesOverride: plan.minimumLectures,
           lectureDurationMinutes: plan.lectureDurationMinutes,
         })
         expectedCompletedByToday = currentCalc.expectedCompletedByToday
       } catch {
         expectedCompletedByToday = 0
       }
+
+      const syllabusSubjects = Array.isArray(planObj.syllabus?.subjects) && planObj.syllabus.subjects.length > 0
+        ? planObj.syllabus.subjects
+        : (latestSyllabusByClass.get(classIdStr) || [])
+      const matchedSyllabusSubject = syllabusSubjects.find(
+        (entry) => getId(entry.subject) === subjectIdStr,
+      )
+      delete planObj.syllabus
 
       const plannedWeeklyLectures = plannedWeeklyMap.get(`${classIdStr}:${subjectIdStr}`) || 0
       const plannedTotalLectures = Math.round(plannedWeeklyLectures * plan.availableTeachingWeeks)
@@ -420,6 +529,7 @@ async function getSyllabusProgress(req, res, next) {
 
       return {
         ...planObj,
+        units: matchedSyllabusSubject?.units || [],
         plannedWeeklyLectures,
         plannedTotalLectures,
         remainingLectures,
@@ -476,27 +586,41 @@ async function updateLecturePlan(req, res, next) {
     const startStr = req.body.semesterStartDate || plan.semesterStartDate
     const endStr = req.body.semesterEndDate || plan.semesterEndDate
 
+    const overrideLectures = req.body.minimumLectures !== undefined
+      ? Math.max(1, Number(req.body.minimumLectures))
+      : 0
+
     const calc = calculateSemesterLecturePlan({
       semesterStartDate: startStr,
       semesterEndDate: endStr,
       workingDays: context.workingDays,
       nonTeachingEvents: context.nonTeachingEvents,
       requiredHours,
+      minimumLecturesOverride: overrideLectures,
       lectureDurationMinutes: context.lectureDurationMinutes,
     })
 
-    plan.requiredHours = requiredHours
+    const planSubject = await Subject.findById(plan.subject).select('name code type isLab')
+    const isPlanLab = Boolean(
+      planSubject?.isLab ||
+      planSubject?.type === 'Lab' ||
+      planSubject?.type === 'Practical' ||
+      planSubject?.type === 'Project' ||
+      planSubject?.type === 'Training' ||
+      /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${planSubject?.code || ''} ${planSubject?.name || ''}`),
+    )
+    const minWeeklyFloor = isPlanLab ? 2 : 4
+
+    plan.requiredHours = calc.requiredHours
     plan.semesterStartDate = calc.semesterStartDate
     plan.semesterEndDate = calc.semesterEndDate
     plan.availableTeachingDays = calc.availableTeachingDays
     plan.availableTeachingWeeks = calc.availableTeachingWeeks
     plan.lectureDurationMinutes = calc.lectureDurationMinutes
-    plan.minimumLectures = req.body.minimumLectures !== undefined
-      ? Math.max(1, Number(req.body.minimumLectures))
-      : calc.minimumLectures
+    plan.minimumLectures = overrideLectures > 0 ? overrideLectures : calc.minimumLectures
     plan.weeklyTarget = req.body.weeklyTarget !== undefined
-      ? Math.max(1, Number(req.body.weeklyTarget))
-      : calc.weeklyTarget
+      ? Math.max(minWeeklyFloor, Number(req.body.weeklyTarget))
+      : Math.max(minWeeklyFloor, calc.weeklyTarget)
     plan.monthlyTargets = calc.monthlyTargets
 
     await plan.save()

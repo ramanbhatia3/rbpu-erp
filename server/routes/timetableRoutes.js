@@ -3,21 +3,11 @@ const { body, param, query } = require('express-validator')
 const timetableController = require('../controllers/timetableController')
 const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
+const { ROOM_TYPE_ENUM, normalizeRoomType } = require('../utils/roomTypes')
 
 const router = express.Router()
 const canRead = [protect, authorizeRoles('superadmin', 'teacher')]
 const superadminOnly = [protect, authorizeRoles('superadmin')]
-const roomTypes = [
-  'Classroom',
-  'Computer Lab',
-  'Laboratory',
-  'Science Lab',
-  'Practical Lab',
-  'Workshop',
-  'Seminar Hall',
-  'Conference Room',
-  'Office',
-]
 
 router.get('/config', ...canRead, timetableController.getConfiguration)
 router.put(
@@ -26,8 +16,12 @@ router.put(
   body('startTime').optional().matches(/^\d{2}:\d{2}$/).withMessage('Start time must use HH:MM format.'),
   body('endTime').optional().matches(/^\d{2}:\d{2}$/).withMessage('End time must use HH:MM format.'),
   body('lectureDuration').optional().isInt({ min: 15, max: 180 }).withMessage('Lecture duration must be between 15 and 180 minutes.'),
-  body('numberOfPeriods').optional().isInt({ min: 1, max: 12 }).withMessage('Number of periods must be between 1 and 12.'),
+  body('slotGapMinutes').optional().isInt({ min: 0, max: 10 }).withMessage('Transition offset must be between 0 and 10 minutes.'),
+  body('numberOfPeriods').optional().isInt({ min: 1, max: 12 }).withMessage('Number of lectures must be between 1 and 12.'),
+  body('minDailyPeriodsPerClass').optional().isInt({ min: 1, max: 12 }).withMessage('Minimum daily lectures per class must be between 1 and 12.'),
+  body('maxDailyPeriodsPerClass').optional().isInt({ min: 1, max: 12 }).withMessage('Maximum daily lectures per class must be between 1 and 12.'),
   body('maxDailyPeriodsPerTeacher').optional().isInt({ min: 1, max: 12 }).withMessage('Maximum daily periods must be between 1 and 12.'),
+  body('autoFillLibraryGaps').optional().isBoolean(),
   body('workingDays').optional().isArray({ min: 1 }).withMessage('Working days are required when provided.'),
   body('customRules').optional().isString().trim().isLength({ max: 500 }),
   checkValidation,
@@ -46,8 +40,8 @@ router.post(
   '/rooms',
   ...superadminOnly,
   body('name').trim().notEmpty().withMessage('Room name is required.').isLength({ max: 100 }),
-  body('capacity').isInt({ min: 1, max: 1000 }).withMessage('Room capacity must be between 1 and 1000.').toInt(),
-  body('type').optional().isIn(roomTypes).withMessage('Select a valid room type.'),
+  body('capacity').optional({ values: 'falsy' }).isInt({ min: 1, max: 1000 }).withMessage('Room capacity must be between 1 and 1000.').toInt(),
+  body('type').optional().customSanitizer((val) => normalizeRoomType(val)).isIn(ROOM_TYPE_ENUM).withMessage('Select a valid room type.'),
   body('department').optional({ values: 'falsy' }).isMongoId().withMessage('Select a valid department.'),
   body('sharedDepartments').optional().isArray(),
   body('sharedDepartments.*').optional().isMongoId().withMessage('Shared department ID is invalid.'),
@@ -62,7 +56,7 @@ router.put(
   param('id').isMongoId().withMessage('Room ID is invalid.'),
   body('name').optional().trim().notEmpty().isLength({ max: 100 }),
   body('capacity').optional().isInt({ min: 1, max: 1000 }).toInt(),
-  body('type').optional().isIn(roomTypes).withMessage('Select a valid room type.'),
+  body('type').optional().customSanitizer((val) => normalizeRoomType(val)).isIn(ROOM_TYPE_ENUM).withMessage('Select a valid room type.'),
   body('department').optional({ nullable: true }).custom((val) => val === '' || val === null || /^[0-9a-fA-F]{24}$/.test(String(val))),
   body('sharedDepartments').optional().isArray(),
   body('sharedDepartments.*').optional().isMongoId(),
@@ -138,11 +132,12 @@ router.put(
   '/entries/:id',
   ...superadminOnly,
   param('id').isMongoId().withMessage('Timetable entry ID is invalid.'),
+  body('entryType').optional().isIn(['lecture', 'lab', 'library']),
   body('day').optional().trim().notEmpty(),
   body('period').optional().isInt({ min: 1, max: 12 }).toInt(),
-  body('teacherId').optional().isMongoId(),
-  body('roomId').optional().isMongoId(),
-  body('subjectId').optional().isMongoId(),
+  body('teacherId').optional({ values: 'falsy' }).isMongoId(),
+  body('roomId').optional({ values: 'falsy' }).isMongoId(),
+  body('subjectId').optional({ values: 'falsy' }).isMongoId(),
   checkValidation,
   timetableController.updateTimetableEntry,
 )

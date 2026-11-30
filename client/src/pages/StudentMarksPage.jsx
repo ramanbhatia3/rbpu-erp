@@ -43,6 +43,7 @@ function isLabSubjectMark(m) {
     m.subject?.type === 'Lab' ||
     (m.components || []).some(
       (c) =>
+        c.name === 'Practical' ||
         c.name.startsWith('Viva') ||
         c.name.includes('Lab Record') ||
         c.group === 'lab_internal' ||
@@ -50,6 +51,7 @@ function isLabSubjectMark(m) {
     ) ||
     (m.calculation?.components || []).some(
       (c) =>
+        c.name === 'Practical' ||
         c.name.startsWith('Viva') ||
         c.name.includes('Lab Record') ||
         c.group === 'lab_internal' ||
@@ -279,7 +281,7 @@ function StudentMarksPage() {
         (mark.calculation.components || []).map((component) => component.name),
       ),
     )]
-    const order = ['Viva 1', 'Viva 2', 'Lab Record']
+    const order = ['Practical', 'Lab Record', 'Viva 1', 'Viva 2']
     return names.sort((a, b) => {
       const idxA = order.indexOf(a)
       const idxB = order.indexOf(b)
@@ -673,7 +675,7 @@ function StudentMarksPage() {
               </span>
             </div>
             <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-              Evaluated on Viva 1 (10), Viva 2 (10), Lab Record (10), and Final Exam (20). Pass mark: {passingPercentage}%.
+              Evaluated on Practical (10), Viva 1 (10), Viva 2 (10), and Final Exam (20). Pass mark: {passingPercentage}%.
             </p>
           </div>
           {labMarks.length > 0 && (

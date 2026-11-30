@@ -31,6 +31,15 @@ async function updateSettings(req, res, next) {
         updates[field] = String(req.body[field] || '').trim()
       }
     }
+    for (const numField of [
+      'minSemesterLectures',
+      'defaultTheoryWeeklyLectures',
+      'defaultLabWeeklyLectures',
+    ]) {
+      if (req.body[numField] !== undefined) {
+        updates[numField] = Number(req.body[numField])
+      }
+    }
 
     const settings = await Settings.findOneAndUpdate(
       { key: 'university' },

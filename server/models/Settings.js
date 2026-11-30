@@ -80,6 +80,24 @@ const settingsSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    minSemesterLectures: {
+      type: Number,
+      default: 45,
+      min: 1,
+      max: 500,
+    },
+    defaultTheoryWeeklyLectures: {
+      type: Number,
+      default: 4,
+      min: 1,
+      max: 12,
+    },
+    defaultLabWeeklyLectures: {
+      type: Number,
+      default: 2,
+      min: 1,
+      max: 12,
+    },
     marksFormulaVersion: {
       type: Number,
       default: 0,

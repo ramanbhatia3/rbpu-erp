@@ -360,3 +360,304 @@ test('validateScheduleEntries catches newly unavailable room or teacher during r
   assert.equal(validation.valid, false)
   assert.equal(validation.brokenEntries.length, 1)
 })
+
+test('builds exact RBPU 8-lecture 09:00-16:30 timeline with single 12:21-13:10 break', () => {
+  const rbpuConfig = {
+    startTime: '09:00',
+    endTime: '16:30',
+    lectureDuration: 50,
+    slotGapMinutes: 1,
+    numberOfPeriods: 8,
+    minDailyPeriodsPerClass: 4,
+    maxDailyPeriodsPerClass: 9,
+    workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+    breaks: [{ name: 'Break', startTime: '12:21', endTime: '13:10' }],
+    lunch: { startTime: '', endTime: '' },
+    maxDailyPeriodsPerTeacher: 6,
+  }
+
+  const timeline = buildDayTimeline(rbpuConfig)
+  assert.equal(timeline.length, 9)
+  assert.deepEqual(
+    timeline.map((slot) => `${slot.kind === 'period' ? `L${slot.period}` : 'BREAK'}:${slot.startTime}-${slot.endTime}`),
+    [
+      'L1:09:00-09:50',
+      'L2:09:51-10:40',
+      'L3:10:41-11:30',
+      'L4:11:31-12:20',
+      'BREAK:12:21-13:10',
+      'L5:13:11-14:00',
+      'L6:14:01-14:50',
+      'L7:14:51-15:40',
+      'L8:15:41-16:30',
+    ],
+  )
+})
+
+test('schedules labs strictly in their matching rooms and balances 4 to 9 lectures per day without daily peak', () => {
+  const rbpuConfig = {
+    startTime: '09:00',
+    endTime: '16:30',
+    lectureDuration: 50,
+    slotGapMinutes: 1,
+    numberOfPeriods: 8,
+    minDailyPeriodsPerClass: 4,
+    maxDailyPeriodsPerClass: 9,
+    workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+    breaks: [{ name: 'Break', startTime: '12:21', endTime: '13:10' }],
+    lunch: { startTime: '', endTime: '' },
+    maxDailyPeriodsPerTeacher: 6,
+  }
+
+  const deptId = 'dept-as'
+  const secA = { _id: 'class-1', name: 'CSE Sem 1', semester: 1, section: 'A', department: deptId }
+  const teachers = ['t1', 't2', 't3', 't4', 't5', 't6'].map((id, idx) => [
+    id,
+    { _id: id, name: `Teacher ${idx + 1}`, maxLecturesPerDay: 6, maxLecturesPerWeek: 20, maxConsecutivePeriods: 4 },
+  ])
+
+  // Total 22 weekly lectures across 5 days -> each day should be 4..5 lectures (>= 4 min, <= 9 max).
+  const subjectsByClass = new Map([
+    ['class-1', [
+      { _id: 'sub-math', name: 'Mathematics', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 4, teacher: 't1' },
+      { _id: 'sub-chem', name: 'Engineering Chemistry', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 4, teacher: 't2' },
+      { _id: 'sub-phys', name: 'Applied Physics', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 4, teacher: 't3' },
+      { _id: 'sub-elec', name: 'Basic Electronics', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 4, teacher: 't4' },
+      { _id: 'sub-pps', name: 'Programming for Problem Solving', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 2, teacher: 't5' },
+      { _id: 'lab-chem', name: 'Chemistry Lab', type: 'Lab', isLab: true, roomType: 'Chemistry Lab', weeklyPeriods: 1, teacher: 't2' },
+      { _id: 'lab-phys', name: 'Physics Lab', type: 'Lab', isLab: true, roomType: 'Physics Lab', weeklyPeriods: 1, teacher: 't3' },
+      { _id: 'lab-elec', name: 'Electronic Lab', type: 'Lab', isLab: true, roomType: 'Electronic Lab', weeklyPeriods: 1, teacher: 't4' },
+      { _id: 'lab-mp', name: 'MP Lab', type: 'Lab', isLab: true, roomType: 'MP Lab (Workshop)', weeklyPeriods: 1, teacher: 't6' },
+    ]],
+  ])
+
+  const rooms = [
+    { _id: 'rm-class', name: 'Room 101', type: 'Classroom', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-chem', name: 'Chemistry Lab 1', type: 'Chemistry Lab', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-phys', name: 'Physics Lab 1', type: 'Physics Lab', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-elec', name: 'Electronics Lab 1', type: 'Electronic Lab', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-mp', name: 'Workshop Hall', type: 'MP Lab (Workshop)', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-comp', name: 'Computer Lab 1', type: 'Computer Lab', capacity: 80, department: deptId, isAvailable: true },
+  ]
+
+  const result = generateSchedulesForClasses({
+    classes: [secA],
+    subjectsByClass,
+    rooms,
+    existingTimetableEntries: [],
+    enrolledCountsByClass: new Map([['class-1', 50]]),
+    teachersById: new Map(teachers),
+    configuration: rbpuConfig,
+    academicSession: '2026-27',
+  })
+
+  assert.equal(result.success, true)
+  assert.equal(result.entries.length, 22)
+
+  // Verify every specialized lab is exclusively placed in its respective room.
+  const findRoomFor = (subId) => result.entries.find((e) => String(e.subjectId) === subId)?.roomId
+  assert.equal(findRoomFor('lab-chem'), 'rm-chem')
+  assert.equal(findRoomFor('lab-phys'), 'rm-phys')
+  assert.equal(findRoomFor('lab-elec'), 'rm-elec')
+  assert.equal(findRoomFor('lab-mp'), 'rm-mp')
+  assert.equal(findRoomFor('sub-math'), 'rm-class')
+
+  // Verify daily counts are >= 4 and <= 9 across all 5 working days.
+  const countsByDay = new Map(rbpuConfig.workingDays.map((day) => [day, 0]))
+  for (const entry of result.entries) {
+    countsByDay.set(entry.day, (countsByDay.get(entry.day) || 0) + 1)
+  }
+  for (const [day, count] of countsByDay.entries()) {
+    assert.ok(count >= 4 && count <= 9, `${day} had ${count} lectures (expected 4..9)`)
+  }
+})
+
+test('allows contiguous lab blocks with 1-minute bell offset while blocking across 12:21-13:10 break and avoiding daily peak', () => {
+  const nineSlotConfig = {
+    startTime: '09:00',
+    endTime: '17:20',
+    lectureDuration: 50,
+    slotGapMinutes: 1,
+    numberOfPeriods: 9,
+    minDailyPeriodsPerClass: 4,
+    maxDailyPeriodsPerClass: 9,
+    workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+    breaks: [{ name: 'Break', startTime: '12:21', endTime: '13:10' }],
+    lunch: { startTime: '', endTime: '' },
+    maxDailyPeriodsPerTeacher: 8,
+  }
+
+  const deptId = 'dept-cse'
+  const secA = { _id: 'c1', name: 'CSE', semester: 3, section: 'A', department: deptId }
+  const teachers = new Map(
+    ['t1', 't2', 't3', 't4', 't5', 't6'].map((id) => [
+      id,
+      { _id: id, name: `Faculty ${id}`, maxLecturesPerDay: 8, maxLecturesPerWeek: 30, maxConsecutivePeriods: 4 },
+    ]),
+  )
+
+  const subjects = [
+    { _id: 's1', name: 'OS', type: 'Theory', roomType: 'Classroom', weeklyPeriods: 6, teacher: 't1' },
+    { _id: 's2', name: 'DBMS', type: 'Theory', roomType: 'Classroom', weeklyPeriods: 6, teacher: 't2' },
+    { _id: 's3', name: 'CN', type: 'Theory', roomType: 'Classroom', weeklyPeriods: 6, teacher: 't3' },
+    { _id: 's4', name: 'SE', type: 'Theory', roomType: 'Classroom', weeklyPeriods: 6, teacher: 't4' },
+    { _id: 's5', name: 'COA', type: 'Theory', roomType: 'Classroom', weeklyPeriods: 6, teacher: 't5' },
+    { _id: 's6', name: 'Math III', type: 'Theory', roomType: 'Classroom', weeklyPeriods: 6, teacher: 't5' },
+    { _id: 'lab1', name: 'OS Lab', type: 'Lab', isLab: true, roomType: 'Computer Lab', weeklyPeriods: 2, requiresConsecutivePeriods: true, consecutivePeriodCount: 2, teacher: 't6' },
+  ]
+
+  const result = generateSchedulesForClasses({
+    classes: [secA],
+    subjectsByClass: new Map([['c1', subjects]]),
+    rooms: [
+      { _id: 'r1', name: 'Room 101', type: 'Classroom', capacity: 80, department: deptId, isAvailable: true },
+      { _id: 'r2', name: 'Computer Lab 1', type: 'Computer Lab', capacity: 80, department: deptId, isAvailable: true },
+    ],
+    existingTimetableEntries: [],
+    enrolledCountsByClass: new Map([['c1', 45]]),
+    teachersById: teachers,
+    configuration: nineSlotConfig,
+    academicSession: '2026-27',
+  })
+
+  assert.equal(result.success, true)
+  const labEntries = result.entries.filter((e) => String(e.subjectId) === 'lab1').sort((a, b) => a.period - b.period)
+  assert.equal(labEntries.length, 2)
+  assert.equal(labEntries[0].day, labEntries[1].day)
+  assert.equal(labEntries[1].period, labEntries[0].period + 1)
+  // Lab block must never span Period 4 (ends 12:20) to Period 5 (starts 13:11) across the break.
+  assert.equal(labEntries[0].period === 4 && labEntries[1].period === 5, false)
+
+  const dayLoads = nineSlotConfig.workingDays.map(
+    (day) => result.entries.filter((entry) => entry.day === day).length,
+  )
+  assert.ok(dayLoads.every((count) => count >= 4 && count <= 9))
+  assert.ok(dayLoads.some((count) => count < 9), 'Not all days should hit peak 9 lectures')
+})
+
+test('generates RBPU 7th Sem sample layout: morning theory [L], afternoon labs, no same-day overlap, and LIBRARY internal gaps', () => {
+  const rbpuConfig = {
+    startTime: '09:00',
+    endTime: '16:30',
+    lectureDuration: 50,
+    slotGapMinutes: 1,
+    numberOfPeriods: 8,
+    minDailyPeriodsPerClass: 4,
+    maxDailyPeriodsPerClass: 9,
+    workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+    breaks: [{ name: 'Break', startTime: '12:21', endTime: '13:10' }],
+    lunch: { startTime: '', endTime: '' },
+    maxDailyPeriodsPerTeacher: 6,
+    autoFillLibraryGaps: true,
+  }
+
+  const deptId = 'dept-cse'
+  const cse7b = { _id: 'cse-7b', name: 'B.Tech CSE', semester: 7, section: 'B', department: deptId }
+  const teachers = new Map(
+    ['sbk', 'mg', 'ap', 'rvk', 'as', 'is', 'js', 'rk'].map((id) => [
+      id,
+      {
+        _id: id,
+        name: id.toUpperCase(),
+        maxLecturesPerDay: 6,
+        maxLecturesPerWeek: 24,
+        maxConsecutivePeriods: 4,
+      },
+    ]),
+  )
+
+  const subjects = [
+    { _id: 'sub-awsn', name: 'AWSN', code: 'CSE-701', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'sbk' },
+    { _id: 'sub-ss', name: 'SS', code: 'CSE-702', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'mg' },
+    { _id: 'sub-apt', name: 'APT', code: 'CSE-703', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'ap' },
+    { _id: 'sub-ncer', name: 'NCER', code: 'CSE-704', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'rvk' },
+    { _id: 'sub-dl', name: 'DL', code: 'CSE-705', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'as' },
+    { _id: 'sub-dmw', name: 'DMW', code: 'CSE-706', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'is' },
+    { _id: 'sub-nsc', name: 'NSC', code: 'CSE-707', type: 'Theory', isLab: false, roomType: 'Classroom', weeklyPeriods: 3, teacher: 'js' },
+    { _id: 'lab-awsn', name: 'AWSN Lab', code: 'CSE-701P', type: 'Lab', isLab: true, roomType: 'Computer Lab', weeklyPeriods: 2, teacher: 'sbk' },
+    { _id: 'lab-dl', name: 'DL Lab', code: 'CSE-705P', type: 'Lab', isLab: true, roomType: 'Computer Lab', weeklyPeriods: 2, teacher: 'as' },
+    { _id: 'lab-proj', name: 'Project Lab', code: 'CSE-708P', type: 'Lab', isLab: true, roomType: 'Computer Lab', weeklyPeriods: 2, teacher: 'rk' },
+  ]
+
+  const rooms = [
+    { _id: 'rm-315', name: 'B-315', type: 'Classroom', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-comp', name: 'CSE Lab 1', type: 'Computer Lab', capacity: 80, department: deptId, isAvailable: true },
+    { _id: 'rm-lib', name: 'Central Library', type: 'Library', capacity: 80, department: deptId, isAvailable: true },
+  ]
+
+  const result = generateSchedulesForClasses({
+    classes: [cse7b],
+    subjectsByClass: new Map([['cse-7b', subjects]]),
+    rooms,
+    existingTimetableEntries: [],
+    enrolledCountsByClass: new Map([['cse-7b', 60]]),
+    teachersById: teachers,
+    configuration: rbpuConfig,
+    academicSession: '2026-27',
+  })
+
+  assert.equal(result.success, true)
+
+  const teachingEntries = result.entries.filter((e) => e.entryType !== 'library')
+  const libraryEntries = result.entries.filter((e) => e.entryType === 'library')
+  assert.equal(teachingEntries.length, 27)
+
+  // Every Theory subject must run on 3 distinct days (at most 1/day).
+  for (const sub of subjects.filter((s) => !s.isLab)) {
+    const subEntries = teachingEntries.filter((e) => String(e.subjectId) === sub._id)
+    assert.equal(subEntries.length, 3, `${sub.name} should run 3 times`)
+    const distinctDays = new Set(subEntries.map((e) => e.day))
+    assert.equal(distinctDays.size, 3, `${sub.name} should appear on 3 distinct days`)
+  }
+
+  // Labs should run in afternoon periods (>= 5, after the 12:21-13:10 break).
+  const labEntries = teachingEntries.filter((e) => e.isLabBlock)
+  assert.equal(labEntries.length, 6)
+  assert.ok(
+    labEntries.every((e) => e.period >= 5),
+    `Expected all labs in afternoon slots (>=5), got periods: ${labEntries.map((e) => `${e.day} P${e.period}`).join(', ')}`,
+  )
+
+  // Paired Theory + Lab stems (AWSN & DL) should not land on the same day.
+  for (const [theoryId, labId] of [['sub-awsn', 'lab-awsn'], ['sub-dl', 'lab-dl']]) {
+    const theoryDays = new Set(teachingEntries.filter((e) => String(e.subjectId) === theoryId).map((e) => e.day))
+    const labDays = new Set(teachingEntries.filter((e) => String(e.subjectId) === labId).map((e) => e.day))
+    for (const day of labDays) {
+      assert.equal(theoryDays.has(day), false, `${theoryId} and ${labId} overlapped on ${day}`)
+    }
+  }
+
+  // Library entries should carry null faculty/subject metadata and use the Library room.
+  for (const lib of libraryEntries) {
+    assert.equal(lib.label, 'LIBRARY')
+    assert.equal(lib.subjectId, null)
+    assert.equal(lib.teacherId, null)
+    assert.equal(lib.roomId, 'rm-lib')
+  }
+
+  // Every day should be contiguous from Lecture 1 through its last lecture with no internal gaps,
+  // and stay within 4..9 total daily periods while keeping lighter days open after their last class.
+  for (const day of rbpuConfig.workingDays) {
+    const daySlots = result.entries.filter((e) => e.day === day)
+    assert.ok(daySlots.length >= 4 && daySlots.length <= 9, `${day} count=${daySlots.length}`)
+    const occupied = new Set(daySlots.map((e) => e.period))
+    const lastPeriod = Math.max(...occupied)
+    for (let p = 1; p <= lastPeriod; p += 1) {
+      assert.equal(occupied.has(p), true, `${day} has empty internal hole at Lecture ${p} before L${lastPeriod}`)
+    }
+  }
+
+  // Revalidation should cleanly accept LIBRARY entries alongside regular lectures/labs.
+  const validation = validateScheduleEntries({
+    entries: result.entries,
+    classRecord: cse7b,
+    enrolledCount: 60,
+    otherClassEntries: [],
+    roomsById: new Map(rooms.map((r) => [r._id, r])),
+    subjectsById: new Map(subjects.map((s) => [s._id, s])),
+    teachersById: teachers,
+    configuration: rbpuConfig,
+  })
+  assert.equal(validation.valid, true)
+  assert.equal(validation.brokenEntries.length, 0)
+})

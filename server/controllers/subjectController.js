@@ -5,6 +5,11 @@ const Subject = require('../models/Subject')
 const User = require('../models/User')
 const Attendance = require('../models/Attendance')
 const Marks = require('../models/Marks')
+const Settings = require('../models/Settings')
+const {
+  inferRoomTypeForSubject,
+  normalizeRoomType,
+} = require('../utils/roomTypes')
 
 function getTeacherScope(req) {
   if (req.user.role !== 'teacher') return {}
@@ -87,16 +92,53 @@ async function createSubject(req, res, next) {
       return res.status(400).json({ message: validationMessage })
     }
 
-    const classRecord = await Class.findById(classId)
-      .populate('department', 'code')
-      .select('department semester')
+    const [classRecord, settings] = await Promise.all([
+      Class.findById(classId)
+        .populate('department', 'code')
+        .select('department semester'),
+      Settings.findOne({ key: 'university' })
+        .select('defaultTheoryWeeklyLectures defaultLabWeeklyLectures')
+        .lean(),
+    ])
     const isSharedFoundationSubject =
       classRecord.department?.code === 'AS' &&
       [1, 2].includes(Number(classRecord.semester))
-    const normalizedIsLab = Boolean(isLab || type === 'Lab')
+    const inferredIsLabByName = /\b(lab|laboratory|workshop|mp\s*lab)\b/i.test(`${code || ''} ${name || ''}`)
+    const normalizedIsLab = Boolean(
+      isLab === true ||
+      type === 'Lab' ||
+      (isLab === undefined && !type && inferredIsLabByName),
+    )
+    const resolvedType = type || (normalizedIsLab ? 'Lab' : 'Theory')
+    const isPracticalOrLab = Boolean(
+      normalizedIsLab ||
+      resolvedType === 'Lab' ||
+      resolvedType === 'Practical' ||
+      resolvedType === 'Project' ||
+      resolvedType === 'Training' ||
+      /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${code || ''} ${name || ''}`),
+    )
+    const minWeeklyForType = isPracticalOrLab ? 2 : 4
+    const defaultTheoryWeekly = Math.max(4, Number(settings?.defaultTheoryWeeklyLectures || 4))
+    const defaultLabWeekly = Math.max(2, Number(settings?.defaultLabWeeklyLectures || 2))
+    const resolvedWeeklyPeriods = weeklyPeriods !== undefined
+      ? Math.min(12, Math.max(minWeeklyForType, Number(weeklyPeriods)))
+      : (isPracticalOrLab ? defaultLabWeekly : defaultTheoryWeekly)
+    const resolvedRoomType = inferRoomTypeForSubject({
+      name,
+      code,
+      type: resolvedType,
+      isLab: normalizedIsLab,
+      roomType: roomType ? normalizeRoomType(roomType) : '',
+    })
+    const defaultCredits = normalizedIsLab ? 1 : 3
     const defaultInternal = normalizedIsLab ? 30 : 40
     const defaultExternal = normalizedIsLab ? 20 : 60
     const defaultTotal = normalizedIsLab ? 50 : 100
+    const resolvedConsec = Boolean(requiresConsecutivePeriods) && resolvedWeeklyPeriods >= 2
+    const resolvedConsecCount = resolvedConsec
+      ? Math.min(resolvedWeeklyPeriods, Math.max(2, Number(consecutivePeriodCount || 2)))
+      : 1
     let subject
 
     if (isSharedFoundationSubject) {
@@ -123,16 +165,16 @@ async function createSubject(req, res, next) {
         class: peerClass._id,
         teacher,
         sharedGroupId,
-        type: type || (normalizedIsLab ? 'Lab' : 'Theory'),
-        weeklyPeriods,
-        roomType,
+        type: resolvedType,
+        weeklyPeriods: resolvedWeeklyPeriods,
+        roomType: resolvedRoomType,
         isLab: normalizedIsLab,
-        credits: credits !== undefined ? Number(credits) : 3,
+        credits: credits !== undefined ? Number(credits) : defaultCredits,
         internalMax: internalMax !== undefined ? Number(internalMax) : defaultInternal,
         externalMax: externalMax !== undefined ? Number(externalMax) : defaultExternal,
         totalMarks: totalMarks !== undefined ? Number(totalMarks) : defaultTotal,
-        requiresConsecutivePeriods,
-        consecutivePeriodCount,
+        requiresConsecutivePeriods: resolvedConsec,
+        consecutivePeriodCount: resolvedConsecCount,
       })))
       subject = await Subject.findOne({ sharedGroupId, class: classId })
     } else {
@@ -142,16 +184,16 @@ async function createSubject(req, res, next) {
         department,
         class: classId,
         teacher,
-        type: type || (normalizedIsLab ? 'Lab' : 'Theory'),
-        weeklyPeriods,
-        roomType,
+        type: resolvedType,
+        weeklyPeriods: resolvedWeeklyPeriods,
+        roomType: resolvedRoomType,
         isLab: normalizedIsLab,
-        credits: credits !== undefined ? Number(credits) : 3,
+        credits: credits !== undefined ? Number(credits) : defaultCredits,
         internalMax: internalMax !== undefined ? Number(internalMax) : defaultInternal,
         externalMax: externalMax !== undefined ? Number(externalMax) : defaultExternal,
         totalMarks: totalMarks !== undefined ? Number(totalMarks) : defaultTotal,
-        requiresConsecutivePeriods,
-        consecutivePeriodCount,
+        requiresConsecutivePeriods: resolvedConsec,
+        consecutivePeriodCount: resolvedConsecCount,
       })
     }
 
@@ -197,6 +239,42 @@ async function updateSubject(req, res, next) {
       'consecutivePeriodCount',
     ]) {
       if (req.body[field] !== undefined) updates[field] = req.body[field]
+    }
+    if (updates.roomType !== undefined) {
+      updates.roomType = normalizeRoomType(updates.roomType)
+    } else if (
+      updates.type !== undefined ||
+      updates.isLab !== undefined ||
+      (updates.name !== undefined && currentSubject.roomType === 'Classroom')
+    ) {
+      updates.roomType = inferRoomTypeForSubject({
+        name: updates.name ?? currentSubject.name,
+        code: updates.code ?? currentSubject.code,
+        type: updates.type ?? currentSubject.type,
+        isLab: updates.isLab !== undefined ? updates.isLab : (updates.type ? updates.type === 'Lab' : currentSubject.isLab),
+        roomType: currentSubject.roomType,
+      })
+    }
+    if (updates.type !== undefined && updates.isLab === undefined) {
+      updates.isLab = updates.type === 'Lab'
+    }
+    const effectiveType = updates.type ?? currentSubject.type
+    const effectiveIsLab = updates.isLab !== undefined ? updates.isLab : currentSubject.isLab
+    const effectiveName = updates.name ?? currentSubject.name
+    const effectiveCode = updates.code ?? currentSubject.code
+    const isEffectivePracticalOrLab = Boolean(
+      effectiveIsLab ||
+      effectiveType === 'Lab' ||
+      effectiveType === 'Practical' ||
+      effectiveType === 'Project' ||
+      effectiveType === 'Training' ||
+      /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${effectiveCode || ''} ${effectiveName || ''}`),
+    )
+    const minWeeklyForType = isEffectivePracticalOrLab ? 2 : 4
+    if (updates.weeklyPeriods !== undefined) {
+      updates.weeklyPeriods = Math.min(12, Math.max(minWeeklyForType, Number(updates.weeklyPeriods)))
+    } else if (updates.type !== undefined || updates.isLab !== undefined) {
+      updates.weeklyPeriods = Math.min(12, Math.max(minWeeklyForType, Number(currentSubject.weeklyPeriods || minWeeklyForType)))
     }
 
     if (

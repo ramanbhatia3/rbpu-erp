@@ -64,7 +64,7 @@ const subjectSchema = new mongoose.Schema(
       type: Number,
       min: 1,
       max: 12,
-      default: 1,
+      default: 4,
     },
     roomType: {
       type: String,

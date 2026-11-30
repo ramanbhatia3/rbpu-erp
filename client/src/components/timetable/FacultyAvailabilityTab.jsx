@@ -133,7 +133,7 @@ function FacultyAvailabilityTab({ user, configuration, dayTimeline = [], departm
   const workingDays = configuration?.workingDays?.length
     ? configuration.workingDays
     : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
-  const numberOfPeriods = Number(configuration?.numberOfPeriods || 7)
+  const numberOfPeriods = Number(configuration?.numberOfPeriods || 8)
 
   function handleSelectTeacher(teacherId) {
     setSelectedTeacherId(teacherId)

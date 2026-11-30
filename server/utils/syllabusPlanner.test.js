@@ -86,3 +86,20 @@ test('uses custom semester dates from Settings when available', () => {
     semesterEndDate: '2026-12-10',
   })
 })
+
+test('supports direct minimumLecturesOverride from admin settings across semester months', () => {
+  const plan = calculateSemesterLecturePlan({
+    semesterStartDate: '2026-08-01',
+    semesterEndDate: '2026-11-30',
+    workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+    nonTeachingEvents: [],
+    requiredHours: 0,
+    minimumLecturesOverride: 45,
+    lectureDurationMinutes: 50,
+    today: new Date('2026-09-15T12:00:00Z'),
+  })
+
+  assert.equal(plan.minimumLectures, 45)
+  assert.equal(plan.requiredHours, 37.5)
+  assert.equal(plan.monthlyTargets.reduce((sum, item) => sum + item.targetLectures, 0), 45)
+})

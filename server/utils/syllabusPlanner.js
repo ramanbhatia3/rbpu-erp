@@ -87,7 +87,8 @@ function calculateSemesterLecturePlan({
   semesterEndDate,
   workingDays,
   nonTeachingEvents = [],
-  requiredHours,
+  requiredHours = 0,
+  minimumLecturesOverride = 0,
   lectureDurationMinutes = 50,
   today = new Date(),
 }) {
@@ -140,8 +141,16 @@ function calculateSemesterLecturePlan({
   const daysPerWeek = Math.max(1, activeDays.size)
   const availableTeachingWeeks = Number((availableTeachingDays / daysPerWeek).toFixed(2))
   const duration = Math.max(15, Number(lectureDurationMinutes || 50))
-  const hours = Math.max(0, Number(requiredHours || 0))
-  const minimumLectures = hours > 0 ? Math.ceil((hours * 60) / duration) : 0
+  const overrideLectures = Math.max(0, Math.round(Number(minimumLecturesOverride || 0)))
+  let hours = Math.max(0, Number(requiredHours || 0))
+  const minimumLectures = overrideLectures > 0
+    ? overrideLectures
+    : hours > 0
+      ? Math.ceil((hours * 60) / duration)
+      : 0
+  if (hours === 0 && minimumLectures > 0) {
+    hours = Number(((minimumLectures * duration) / 60).toFixed(1))
+  }
   const weeklyTarget = minimumLectures > 0
     ? Math.max(1, Math.ceil(minimumLectures / availableTeachingWeeks))
     : 0

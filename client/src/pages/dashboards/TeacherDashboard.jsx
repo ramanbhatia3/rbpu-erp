@@ -116,6 +116,9 @@ function TeacherDashboard({ user }) {
                         <Link className="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-[#e2e6ed] dark:hover:border-[#383c46] dark:hover:bg-[#22252c]" to="/dashboard/teacher/marks">
                           Enter marks
                         </Link>
+                        <Link className="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-[#e2e6ed] dark:hover:border-[#383c46] dark:hover:bg-[#22252c]" to="/dashboard/teacher/syllabus">
+                          View syllabus
+                        </Link>
                       </div>
                     </Card>
                   )

@@ -126,6 +126,7 @@ const roleMenus = {
   student: [
     ['Overview', 'OV'],
     ['Attendance', 'AT'],
+    ['Syllabus', 'SY'],
     ['Timetable', 'TM'],
     ['Results', 'RS'],
     ['Fees', 'FI'],
@@ -185,8 +186,7 @@ function DashboardLayout({ user, role, children }) {
     location.pathname.endsWith('/announcements')
   const isEventsPage = location.pathname.endsWith('/events')
   const isTimetablePage = location.pathname.endsWith('/timetable')
-  const isSyllabusPage =
-    role !== 'student' && location.pathname.endsWith('/syllabus')
+  const isSyllabusPage = location.pathname.endsWith('/syllabus')
   const [selectedMenu, setSelectedMenu] = useState('Overview')
   const { logout } = useAuth()
   const navigate = useNavigate()

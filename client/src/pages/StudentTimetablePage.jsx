@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import Badge from '../components/ui/Badge'
@@ -94,22 +95,28 @@ function StudentTimetablePage() {
     {
       key: 'subject',
       label: 'Subject',
-      render: (item) => (
-        <div className="flex flex-wrap items-center gap-2">
-          <span>{item.subjectId?.name || '—'}</span>
-          {(item.isLabBlock || item.subjectId?.isLab) && <Badge color="amber">Lab</Badge>}
-        </div>
-      ),
+      render: (item) => {
+        if (item.entryType === 'library') {
+          return <Badge color="red">{item.label || 'LIBRARY'}</Badge>
+        }
+        const isLab = Boolean(item.isLabBlock || item.subjectId?.isLab)
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{item.subjectId?.name ? `${item.subjectId.name}${isLab ? '' : ' [L]'}` : '—'}</span>
+            {isLab && <Badge color="amber">Lab</Badge>}
+          </div>
+        )
+      },
     },
     {
       key: 'faculty',
       label: 'Faculty',
-      render: (item) => item.teacherId?.name || 'Not assigned',
+      render: (item) => (item.entryType === 'library' ? 'Library / Self-study' : item.teacherId?.name || 'Not assigned'),
     },
     {
       key: 'room',
       label: 'Room',
-      render: (item) => item.roomId?.name || '—',
+      render: (item) => item.roomId?.name || (item.entryType === 'library' ? 'Central Library' : '—'),
     },
   ]
 
@@ -169,58 +176,98 @@ function StudentTimetablePage() {
               ))}
             </div>
             <div className="space-y-2.5">
-              {timeline.map((slot) => {
-                if (slot.kind !== 'period') {
+              {(() => {
+                const dayEntries = entries.filter((item) => item.day === activeAgendaDay)
+                const lastDayPeriod = dayEntries.reduce(
+                  (max, item) => Math.max(max, Number(item.period) || 0),
+                  0,
+                )
+                return timeline.map((slot) => {
+                  if (slot.kind !== 'period') {
+                    return (
+                      <div
+                        key={`${activeAgendaDay}-${slot.name}-${slot.startTime}`}
+                        className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-amber-50/70 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300"
+                      >
+                        <span>{slot.name}</span>
+                        <span>{slot.startTime} – {slot.endTime}</span>
+                      </div>
+                    )
+                  }
+                  const entry = dayEntries.find((item) => item.period === slot.period)
+                  const isLibrary = entry?.entryType === 'library'
+                  const isLab = !isLibrary && Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
+                  if (entry && isLibrary) {
+                    return (
+                      <div
+                        key={`${activeAgendaDay}-p${slot.period}`}
+                        className="rounded-xl border border-rose-200/80 bg-rose-50/70 p-3.5 text-slate-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-[#f1f3f6]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300">
+                            Lecture {slot.period} · {slot.startTime} – {slot.endTime}
+                          </span>
+                          <span className="rounded bg-rose-200/70 px-1.5 py-0.5 text-[10px] font-bold text-rose-900 dark:bg-rose-500/30 dark:text-rose-200">
+                            LIB
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm font-bold tracking-wide text-rose-700 dark:text-rose-300">
+                          {entry.label || 'LIBRARY'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-600 dark:text-[#b5bcc9]">
+                          {entry.roomId?.name || 'Central Library'}
+                        </p>
+                      </div>
+                    )
+                  }
+                  if (entry) {
+                    return (
+                      <div
+                        key={`${activeAgendaDay}-p${slot.period}`}
+                        className={`rounded-xl border p-3.5 ${
+                          isLab
+                            ? 'border-amber-200 bg-amber-50 text-slate-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
+                            : 'border-blue-100 bg-blue-50 text-slate-800 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                            Lecture {slot.period} · {slot.startTime} – {slot.endTime}
+                          </span>
+                          {isLab ? (
+                            <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
+                              LAB
+                            </span>
+                          ) : (
+                            <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 dark:bg-blue-500/20 dark:text-blue-300">
+                              [L]
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                          {entry.subjectId?.name ? `${entry.subjectId.name}${isLab ? '' : ' [L]'}` : 'Subject'}
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-600 dark:text-[#b5bcc9]">
+                          {entry.teacherId?.name || 'Faculty'} · {entry.roomId?.name || 'Room'}
+                        </p>
+                      </div>
+                    )
+                  }
                   return (
                     <div
-                      key={`${activeAgendaDay}-${slot.name}-${slot.startTime}`}
-                      className="flex items-center justify-between rounded-xl border border-amber-200/70 bg-amber-50/70 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300"
+                      key={`${activeAgendaDay}-p${slot.period}`}
+                      className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs ${
+                        slot.period > lastDayPeriod && lastDayPeriod > 0
+                          ? 'border-slate-100 bg-slate-50/40 text-slate-300 dark:border-[#1d2028] dark:bg-[#0d0f13] dark:text-[#4e5563]'
+                          : 'border-dashed border-slate-200 bg-slate-50 text-slate-400 dark:border-[#242730] dark:bg-[#101216] dark:text-[#68707f]'
+                      }`}
                     >
-                      <span>{slot.name}</span>
-                      <span>{slot.startTime} – {slot.endTime}</span>
+                      <span>Lecture {slot.period} · {slot.startTime} – {slot.endTime}</span>
+                      <span>{slot.period > lastDayPeriod && lastDayPeriod > 0 ? '—' : 'Open'}</span>
                     </div>
                   )
-                }
-                const entry = entries.find(
-                  (item) => item.day === activeAgendaDay && item.period === slot.period,
-                )
-                const isLab = Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
-                return entry ? (
-                  <div
-                    key={`${activeAgendaDay}-p${slot.period}`}
-                    className={`rounded-xl border p-3.5 ${
-                      isLab
-                        ? 'border-amber-200 bg-amber-50 text-slate-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
-                        : 'border-blue-100 bg-blue-50 text-slate-800 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-400">
-                        Period {slot.period} · {slot.startTime} – {slot.endTime}
-                      </span>
-                      {isLab && (
-                        <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
-                          LAB
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                      {entry.subjectId?.name || 'Subject'}
-                    </p>
-                    <p className="mt-0.5 text-xs text-slate-600 dark:text-[#b5bcc9]">
-                      {entry.teacherId?.name || 'Faculty'} · {entry.roomId?.name || 'Room'}
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    key={`${activeAgendaDay}-p${slot.period}`}
-                    className="flex items-center justify-between rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-400 dark:border-[#242730] dark:bg-[#101216] dark:text-[#68707f]"
-                  >
-                    <span>Period {slot.period} · {slot.startTime} – {slot.endTime}</span>
-                    <span>Free</span>
-                  </div>
-                )
-              })}
+                })
+              })()}
             </div>
           </div>
 
@@ -237,7 +284,7 @@ function StudentTimetablePage() {
                       key={`${item.kind}-${item.period || item.name}-${item.startTime}`}
                       className="min-w-[5.75rem] pb-2 pr-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 xl:min-w-[6.75rem] 2xl:min-w-32 dark:text-[#8a919e]"
                     >
-                      <div>{item.kind === 'period' ? `Period ${item.period}` : item.name}</div>
+                      <div>{item.kind === 'period' ? `Lecture ${item.period}` : item.name}</div>
                       <div className="mt-0.5 text-[10px] font-medium normal-case text-slate-400 dark:text-[#68707f]">
                         {item.startTime} – {item.endTime}
                       </div>
@@ -246,8 +293,12 @@ function StudentTimetablePage() {
                 </tr>
               </thead>
               <tbody>
-                {workingDays.map((day) => {
+                {workingDays.map((day, dayIdx) => {
                   const dayEntries = entries.filter((entry) => entry.day === day)
+                  const lastDayPeriod = dayEntries.reduce(
+                    (max, item) => Math.max(max, Number(item.period) || 0),
+                    0,
+                  )
                   return (
                     <tr key={day} className="align-top">
                       <td className="sticky left-0 z-10 bg-white py-2 pr-3 font-semibold text-slate-800 dark:bg-[#15171c] dark:text-[#f1f3f6]">
@@ -255,9 +306,18 @@ function StudentTimetablePage() {
                       </td>
                       {timeline.map((slot) => {
                         if (slot.kind !== 'period') {
+                          if (dayIdx > 0) return null
                           return (
-                            <td key={`${day}-${slot.name}-${slot.startTime}`} className="pr-1.5">
-                              <div className="flex min-h-14 items-center justify-center rounded-xl border border-amber-200/70 bg-amber-50/70 p-2 text-center text-[11px] font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+                            <td
+                              key={`${day}-${slot.name}-${slot.startTime}`}
+                              rowSpan={workingDays.length}
+                              className="pr-1.5 align-middle"
+                            >
+                              <div
+                                className={`flex h-full items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50/70 px-2 py-4 text-center text-xs font-bold uppercase tracking-widest text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300 ${
+                                  workingDays.length > 1 ? 'min-h-[18rem]' : 'min-h-14'
+                                }`}
+                              >
                                 {slot.name}
                               </div>
                             </td>
@@ -265,12 +325,26 @@ function StudentTimetablePage() {
                         }
 
                         const entry = dayEntries.find((item) => item.period === slot.period)
-                        const isLab = Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
+                        const isLibrary = entry?.entryType === 'library'
+                        const isLab = !isLibrary && Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
+                        const isTrailingOpen = !entry && lastDayPeriod > 0 && slot.period > lastDayPeriod
+
                         return (
                           <td key={`${day}-p${slot.period}`} className="pr-1.5">
-                            {entry ? (
+                            {entry && isLibrary ? (
+                              <div className="flex min-h-14 flex-col items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/70 p-2 text-center xl:p-2.5 dark:border-rose-500/30 dark:bg-rose-500/10">
+                                <span className="font-bold tracking-wide text-rose-700 dark:text-rose-300">
+                                  {entry.label || 'LIBRARY'}
+                                </span>
+                                {entry.roomId?.name && (
+                                  <span className="mt-0.5 text-[10px] text-slate-500 dark:text-[#8a919e]">
+                                    {entry.roomId.name}
+                                  </span>
+                                )}
+                              </div>
+                            ) : entry ? (
                               <div
-                                className={`rounded-xl border p-2 xl:p-2.5 ${
+                                className={`min-h-14 rounded-xl border p-2 xl:p-2.5 ${
                                   isLab
                                     ? 'border-amber-200 bg-amber-50 text-slate-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
                                     : 'border-blue-100 bg-blue-50 text-slate-800 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
@@ -278,7 +352,7 @@ function StudentTimetablePage() {
                               >
                                 <div className="flex items-start justify-between gap-1">
                                   <p className="font-semibold text-slate-900 dark:text-white">
-                                    {entry.subjectId?.name || 'Subject'}
+                                    {entry.subjectId?.name ? `${entry.subjectId.name}${isLab ? '' : ' [L]'}` : 'Subject'}
                                   </p>
                                   {isLab && (
                                     <span className="rounded bg-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-500/30 dark:text-amber-200">
@@ -293,9 +367,11 @@ function StudentTimetablePage() {
                                   {entry.roomId?.name || 'Room'}
                                 </p>
                               </div>
+                            ) : isTrailingOpen ? (
+                              <div className="min-h-14 rounded-xl border border-slate-100/80 bg-slate-50/30 p-2 dark:border-[#1c1f26] dark:bg-[#0e1014]/50" />
                             ) : (
                               <div className="flex min-h-14 items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-400 dark:border-[#242730] dark:bg-[#101216] dark:text-[#68707f]">
-                                Free
+                                Open
                               </div>
                             )}
                           </td>
@@ -321,7 +397,15 @@ function StudentTimetablePage() {
       )}
 
       <Card className="space-y-4">
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Subjects and faculty</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Subjects and faculty</h2>
+          <Link
+            to="/dashboard/student/syllabus"
+            className="text-sm font-medium text-blue-700 transition hover:underline dark:text-blue-400"
+          >
+            View subject syllabus →
+          </Link>
+        </div>
         <Table
           columns={subjectColumns}
           rows={classData.subjects || []}

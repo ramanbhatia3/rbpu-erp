@@ -1,6 +1,6 @@
 function AvailabilityGrid({
   workingDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-  numberOfPeriods = 7,
+  numberOfPeriods = 8,
   dayTimeline = [],
   availability = [],
   preferredSlots = [],
@@ -13,7 +13,7 @@ function AvailabilityGrid({
         period: item.period,
         time: item.startTime && item.endTime ? `${item.startTime}–${item.endTime}` : '',
       }))
-    : Array.from({ length: Math.max(1, Number(numberOfPeriods || 7)) }, (_, idx) => ({
+    : Array.from({ length: Math.max(1, Number(numberOfPeriods || 8)) }, (_, idx) => ({
         period: idx + 1,
         time: '',
       }))

@@ -95,7 +95,7 @@ function DashboardPage() {
   const isTimetablePage =
     location.pathname === `/dashboard/${dashboardRole}/timetable`
   const isSyllabusPage =
-    (dashboardRole === 'superadmin' || dashboardRole === 'teacher') &&
+    ['superadmin', 'teacher', 'student'].includes(dashboardRole) &&
     location.pathname === `/dashboard/${dashboardRole}/syllabus`
   const isAdminPage =
     dashboardRole === 'superadmin' &&
@@ -108,6 +108,7 @@ function DashboardPage() {
       : dashboardRole === 'student'
         ? [
             isStudentAttendancePage,
+            isSyllabusPage,
             isStudentMarksPage,
             isTimetablePage,
             isStudentFeesPage,

@@ -12,6 +12,7 @@ import Loader from '../components/ui/Loader'
 import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import { formatClassLabel, sortClassesBySemester } from '../utils/classDisplay'
+import { inferSubjectRoomType, normalizeRoomType, ROOM_TYPE_OPTIONS } from '../utils/roomTypes'
 
 const emptyDepartmentForm = { name: '', code: '', hod: '' }
 const emptyClassForm = { name: '', semester: '1', section: '' }
@@ -20,21 +21,12 @@ const emptyRoomForm = {
   roomNumber: '',
   building: '',
   type: 'Classroom',
-  capacity: '60',
+  capacity: '80',
   equipment: '',
   isAvailable: true,
   sharedDepartments: [],
   notes: '',
 }
-const roomTypeOptions = [
-  { value: 'Classroom', label: 'Classroom' },
-  { value: 'Computer Lab', label: 'Computer Lab' },
-  { value: 'Laboratory', label: 'Laboratory' },
-  { value: 'Science Lab', label: 'Science Lab' },
-  { value: 'Practical Lab', label: 'Practical Lab' },
-  { value: 'Workshop', label: 'Workshop' },
-  { value: 'Seminar Hall', label: 'Seminar Hall' },
-]
 const emptyStudentForm = {
   name: '',
   email: '',
@@ -43,7 +35,15 @@ const emptyStudentForm = {
   password: '',
   confirmPassword: '',
 }
-const emptySubjectForm = { name: '', code: '', teacher: '' }
+const emptySubjectForm = {
+  name: '',
+  code: '',
+  teacher: '',
+  type: 'Theory',
+  weeklyPeriods: 3,
+  roomType: 'Classroom',
+  roomTypeManual: false,
+}
 
 function getErrorMessage(error, fallback) {
   return error.response?.data?.message || fallback
@@ -96,6 +96,7 @@ function DepartmentsPage() {
   const [editingSubject, setEditingSubject] = useState(null)
   const [subjectForm, setSubjectForm] = useState(emptySubjectForm)
   const [savingSubject, setSavingSubject] = useState(false)
+  const [lectureDefaults, setLectureDefaults] = useState({ theory: 3, lab: 1 })
 
   const [roomsData, setRoomsData] = useState({ departmentId: '', reloadKey: -1, rooms: [] })
   const [roomReloadKey, setRoomReloadKey] = useState(0)
@@ -125,11 +126,17 @@ function DepartmentsPage() {
   )
 
   async function fetchDepartmentData() {
-    const [departmentResponse, teacherResponse, classResponse] = await Promise.all([
+    const [departmentResponse, teacherResponse, classResponse, settingsResponse] = await Promise.all([
       api.get('/departments'),
       api.get('/users/teachers'),
       api.get('/classes'),
+      api.get('/settings').catch(() => ({ data: { settings: {} } })),
     ])
+    const loadedSettings = settingsResponse?.data?.settings || {}
+    setLectureDefaults({
+      theory: Number(loadedSettings.defaultTheoryWeeklyLectures || 3),
+      lab: Number(loadedSettings.defaultLabWeeklyLectures || 1),
+    })
     setDepartments(departmentResponse.data.departments)
     setTeachers(teacherResponse.data.teachers)
     setClasses(classResponse.data.classes)
@@ -154,9 +161,15 @@ function DepartmentsPage() {
       api.get('/departments'),
       api.get('/users/teachers'),
       api.get('/classes'),
+      api.get('/settings').catch(() => ({ data: { settings: {} } })),
     ])
-      .then(([departmentResponse, teacherResponse, classResponse]) => {
+      .then(([departmentResponse, teacherResponse, classResponse, settingsResponse]) => {
         if (!active) return
+        const loadedSettings = settingsResponse?.data?.settings || {}
+        setLectureDefaults({
+          theory: Number(loadedSettings.defaultTheoryWeeklyLectures || 3),
+          lab: Number(loadedSettings.defaultLabWeeklyLectures || 1),
+        })
         setDepartments(departmentResponse.data.departments)
         setTeachers(teacherResponse.data.teachers)
         setClasses(classResponse.data.classes)
@@ -451,30 +464,67 @@ function DepartmentsPage() {
 
   function openAddSubject() {
     setEditingSubject(null)
-    setSubjectForm(emptySubjectForm)
+    setSubjectForm({
+      ...emptySubjectForm,
+      weeklyPeriods: lectureDefaults.theory,
+    })
     setSubjectModalOpen(true)
   }
 
   function openEditSubject(subject) {
+    const resolvedType = subject.type || (subject.isLab ? 'Lab' : 'Theory')
+    const isLabType = Boolean(subject.isLab || resolvedType === 'Lab' || resolvedType === 'Practical')
     setEditingSubject(subject)
     setSubjectForm({
       name: subject.name,
       code: subject.code,
       teacher: subject.teacher?._id || '',
+      type: resolvedType,
+      weeklyPeriods: subject.weeklyPeriods || (isLabType ? lectureDefaults.lab : lectureDefaults.theory),
+      roomType: normalizeRoomType(subject.roomType || inferSubjectRoomType(subject)),
+      roomTypeManual: Boolean(subject.roomType),
     })
     setSubjectModalOpen(true)
+  }
+
+  function updateSubjectField(event) {
+    const { name, value } = event.target
+    setSubjectForm((current) => {
+      const next = { ...current, [name]: value }
+      if (name === 'roomType') {
+        next.roomTypeManual = true
+      } else if (name === 'type') {
+        const isLabType = value === 'Lab' || value === 'Practical'
+        next.weeklyPeriods = isLabType ? lectureDefaults.lab : lectureDefaults.theory
+        next.roomType = inferSubjectRoomType({ ...next, isLab: value === 'Lab' })
+        next.roomTypeManual = false
+      } else if ((name === 'name' || name === 'code') && !current.roomTypeManual) {
+        const inferred = inferSubjectRoomType({ ...next, isLab: next.type === 'Lab' })
+        next.roomType = inferred
+        if (inferred !== 'Classroom' && inferred !== 'Library' && inferred !== 'Seminar Hall' && next.type === 'Theory') {
+          next.type = 'Lab'
+          next.weeklyPeriods = lectureDefaults.lab
+        }
+      }
+      return next
+    })
   }
 
   async function handleSubjectSubmit(event) {
     event.preventDefault()
     if (!selectedDepartment || !selectedClass) return
     setSavingSubject(true)
+    const isLabFlag = subjectForm.type === 'Lab'
     const payload = {
       name: subjectForm.name.trim(),
       code: subjectForm.code.trim(),
       department: selectedDepartment._id,
       class: selectedClass._id,
       teacher: subjectForm.teacher,
+      type: subjectForm.type,
+      isLab: isLabFlag,
+      weeklyPeriods: Number(subjectForm.weeklyPeriods) || 1,
+      roomType: normalizeRoomType(subjectForm.roomType),
     }
 
     try {
@@ -510,8 +560,8 @@ function DepartmentsPage() {
       name: room.name || '',
       roomNumber: room.roomNumber || '',
       building: room.building || '',
-      type: room.type || 'Classroom',
-      capacity: String(room.capacity || 60),
+      type: normalizeRoomType(room.type || 'Classroom'),
+      capacity: String(room.capacity || 80),
       equipment: Array.isArray(room.equipment) ? room.equipment.join(', ') : '',
       isAvailable: room.isAvailable !== false,
       sharedDepartments: Array.isArray(room.sharedDepartments)
@@ -799,14 +849,53 @@ function DepartmentsPage() {
         title={editingSubject ? 'Edit subject and teacher' : 'Add subject to this class'}
       >
         <form className="space-y-4" onSubmit={handleSubjectSubmit}>
-          <Input id="subject-name" label="Subject name" name="name" value={subjectForm.name} onChange={(event) => updateForm(setSubjectForm, event)} maxLength={100} required placeholder="e.g. Mathematics" />
-          <Input id="subject-code" label="Subject code" name="code" value={subjectForm.code} onChange={(event) => updateForm(setSubjectForm, event)} maxLength={20} required placeholder="e.g. MATH101" />
+          <Input id="subject-name" label="Subject name" name="name" value={subjectForm.name} onChange={updateSubjectField} maxLength={100} required placeholder="e.g. Chemistry Lab / Mathematics" />
+          <Input id="subject-code" label="Subject code" name="code" value={subjectForm.code} onChange={updateSubjectField} maxLength={20} required placeholder="e.g. CHEM101" />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Select
+              id="dept-subject-type"
+              label="Subject type"
+              name="type"
+              value={subjectForm.type}
+              onChange={updateSubjectField}
+              options={[
+                { value: 'Theory', label: 'Theory' },
+                { value: 'Lab', label: 'Lab' },
+                { value: 'Practical', label: 'Practical' },
+                { value: 'Tutorial', label: 'Tutorial' },
+                { value: 'Seminar', label: 'Seminar' },
+                { value: 'Elective', label: 'Elective' },
+                { value: 'Project', label: 'Project' },
+                { value: 'Mandatory', label: 'Mandatory' },
+                { value: 'Other', label: 'Other' },
+              ]}
+            />
+            <Select
+              id="dept-subject-room-type"
+              label="Room type"
+              name="roomType"
+              value={subjectForm.roomType}
+              onChange={updateSubjectField}
+              options={ROOM_TYPE_OPTIONS}
+            />
+            <Input
+              id="dept-subject-weekly"
+              label="Weekly lectures"
+              name="weeklyPeriods"
+              type="number"
+              min="1"
+              max="12"
+              value={subjectForm.weeklyPeriods}
+              onChange={updateSubjectField}
+              required
+            />
+          </div>
           <Select
             id="subject-teacher"
             label="Assigned teacher"
             name="teacher"
             value={subjectForm.teacher}
-            onChange={(event) => updateForm(setSubjectForm, event)}
+            onChange={updateSubjectField}
             required
             options={[
               { value: '', label: departmentTeachers.length ? 'Select teacher' : 'No active teachers in this department' },
@@ -879,7 +968,7 @@ function DepartmentsPage() {
               name="type"
               value={roomForm.type}
               onChange={(event) => updateForm(setRoomForm, event)}
-              options={roomTypeOptions}
+              options={ROOM_TYPE_OPTIONS}
             />
             <Input
               id="room-capacity"

@@ -59,24 +59,29 @@ async function createTimetableVersionSnapshot({
     period: item.period,
     startTime: item.startTime,
     endTime: item.endTime,
-    subjectId: getId(item.subjectId),
-    subjectName: item.subjectId?.name || '',
-    subjectCode: item.subjectId?.code || '',
-    teacherId: getId(item.teacherId),
+    entryType: item.entryType || (item.isLabBlock ? 'lab' : 'lecture'),
+    label: item.label || '',
+    subjectId: item.subjectId ? (item.subjectId._id || item.subjectId) : null,
+    subjectName: item.entryType === 'library' ? (item.label || 'LIBRARY') : (item.subjectId?.name || ''),
+    subjectCode: item.entryType === 'library' ? 'LIB' : (item.subjectId?.code || ''),
+    teacherId: item.teacherId ? (item.teacherId._id || item.teacherId) : null,
     teacherName: item.teacherId?.name || '',
-    roomId: getId(item.roomId),
+    roomId: item.roomId ? (item.roomId._id || item.roomId) : null,
     roomName: item.roomId?.name || '',
     roomType: item.roomId?.type || '',
     isLabBlock: Boolean(item.isLabBlock),
     blockId: item.blockId || '',
   }))
 
+  const derivedStatus = status || getTimetableSummaryStatus(activeEntries)
+  const snapshotStatus = derivedStatus === 'none' ? 'draft' : derivedStatus
+
   return TimetableVersion.create({
     classId,
     academicSession: academicSession || activeEntries[0].academicSession || getCurrentAcademicYear(),
     versionNumber,
     action,
-    status: status || getTimetableSummaryStatus(activeEntries),
+    status: snapshotStatus,
     note: String(note || '').slice(0, 250),
     createdBy,
     entries: snapshotEntries,
@@ -89,6 +94,27 @@ async function getDefaultConfiguration() {
     { $setOnInsert: { key: 'university' } },
     { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
   )
+
+  if (!config.configVersion || config.configVersion < 2) {
+    config.startTime = '09:00'
+    config.endTime = '16:30'
+    config.lectureDuration = 50
+    config.slotGapMinutes = 1
+    config.numberOfPeriods = 8
+    config.minDailyPeriodsPerClass = 4
+    config.maxDailyPeriodsPerClass = 9
+    config.breaks = [{ name: 'Break', startTime: '12:21', endTime: '13:10' }]
+    config.lunch = { startTime: '', endTime: '' }
+    config.autoFillLibraryGaps = true
+    config.configVersion = 3
+    await config.save()
+  } else if (config.configVersion < 3) {
+    if (config.autoFillLibraryGaps === undefined) {
+      config.autoFillLibraryGaps = true
+    }
+    config.configVersion = 3
+    await config.save()
+  }
 
   return config
 }
@@ -122,10 +148,23 @@ async function getConfiguration(req, res, next) {
 
 async function updateConfiguration(req, res, next) {
   try {
+    await getDefaultConfiguration()
     const startTime = req.body.startTime
     const endTime = req.body.endTime
     if (startTime && endTime && timeToMinutes(endTime) <= timeToMinutes(startTime)) {
       return res.status(400).json({ message: 'End time must be after start time.' })
+    }
+
+    const minClass = req.body.minDailyPeriodsPerClass !== undefined
+      ? Number(req.body.minDailyPeriodsPerClass)
+      : undefined
+    const maxClass = req.body.maxDailyPeriodsPerClass !== undefined
+      ? Number(req.body.maxDailyPeriodsPerClass)
+      : undefined
+    if (minClass !== undefined && maxClass !== undefined && maxClass < minClass) {
+      return res.status(400).json({
+        message: 'Maximum daily lectures per class must be greater than or equal to minimum daily lectures.',
+      })
     }
 
     const payload = {
@@ -133,15 +172,23 @@ async function updateConfiguration(req, res, next) {
       startTime: startTime || undefined,
       endTime: endTime || undefined,
       lectureDuration: req.body.lectureDuration !== undefined ? Number(req.body.lectureDuration) : undefined,
+      slotGapMinutes: req.body.slotGapMinutes !== undefined ? Number(req.body.slotGapMinutes) : undefined,
       workingDays: Array.isArray(req.body.workingDays) ? req.body.workingDays : undefined,
       breaks: Array.isArray(req.body.breaks) ? req.body.breaks : undefined,
       lunch: req.body.lunch !== undefined ? req.body.lunch : undefined,
       numberOfPeriods: req.body.numberOfPeriods !== undefined ? Number(req.body.numberOfPeriods) : undefined,
+      minDailyPeriodsPerClass: minClass,
+      maxDailyPeriodsPerClass: maxClass,
       maxDailyPeriodsPerTeacher:
         req.body.maxDailyPeriodsPerTeacher !== undefined
           ? Number(req.body.maxDailyPeriodsPerTeacher)
           : undefined,
+      autoFillLibraryGaps:
+        req.body.autoFillLibraryGaps !== undefined
+          ? Boolean(req.body.autoFillLibraryGaps)
+          : undefined,
       customRules: req.body.customRules !== undefined ? String(req.body.customRules).trim() : undefined,
+      configVersion: 3,
     }
 
     Object.keys(payload).forEach((key) => {
@@ -198,6 +245,13 @@ async function updateConfiguration(req, res, next) {
 
 async function listRooms(req, res, next) {
   try {
+    const config = await getDefaultConfiguration()
+    if (!config.roomsCapacityMigrated) {
+      await Room.updateMany({}, { $set: { capacity: 80 } })
+      config.roomsCapacityMigrated = true
+      await config.save()
+    }
+
     const filter = {}
     if (req.query.includeInactive !== 'true') {
       filter.isAvailable = true
@@ -260,7 +314,7 @@ async function createRoom(req, res, next) {
       roomNumber: roomNumber ? String(roomNumber).trim() : '',
       building: building ? String(building).trim() : '',
       floor: floor !== undefined && floor !== '' ? Number(floor) : undefined,
-      capacity: Number(capacity),
+      capacity: capacity !== undefined && capacity !== '' ? Number(capacity) : 80,
       type: type || 'Classroom',
       department: department || undefined,
       sharedDepartments: cleanedShared,
@@ -566,6 +620,7 @@ async function validateTimetableData(req, res, next) {
       class: targetClasses[0],
       classCount: targetClasses.length,
       warnings: result.errors,
+      notices: result.notices || [],
       suggestions: result.suggestions,
       valid: result.success,
     })
@@ -673,6 +728,7 @@ async function generateClassTimetable(req, res, next) {
       schedule: primarySchedule,
       allGeneratedEntries: populatedSchedule,
       warnings: [],
+      notices: result.notices || [],
       generated: createdEntries.length,
     })
   } catch (error) {
@@ -694,16 +750,80 @@ async function updateTimetableEntry(req, res, next) {
     const prevTeacherId = getId(entry.teacherId)
     const targetDay = req.body.day || entry.day
     const targetPeriod = req.body.period !== undefined ? Number(req.body.period) : entry.period
+    const targetEntryType = req.body.entryType || (entry.entryType === 'library' && !req.body.subjectId ? 'library' : 'lecture')
     const targetTeacherId = req.body.teacherId || entry.teacherId
     const targetRoomId = req.body.roomId || entry.roomId
     const targetSubjectId = req.body.subjectId || entry.subjectId
 
+    if (targetEntryType === 'library') {
+      const [classRecord, configuration, allEntries, rooms] = await Promise.all([
+        Class.findById(entry.classId),
+        getDefaultConfiguration(),
+        Timetable.find({ status: { $in: ['draft', 'published'] } }).lean(),
+        Room.find({ isAvailable: true, type: 'Library' }).lean(),
+      ])
+      if (!classRecord) return res.status(404).json({ message: 'Class not found.' })
+
+      const targetSlot = buildPeriodSlots(configuration).find(
+        (slot) => slot.day === targetDay && slot.period === targetPeriod,
+      )
+      if (!targetSlot) {
+        return res.status(409).json({
+          message: `Lecture ${targetPeriod} on ${targetDay} does not fit configured timetable hours.`,
+        })
+      }
+
+      const classConflict = allEntries.some(
+        (other) =>
+          getId(other) !== getId(entry) &&
+          getId(other.classId) === getId(classRecord) &&
+          other.day === targetDay &&
+          Number(other.period) === targetPeriod,
+      )
+      if (classConflict) {
+        return res.status(409).json({
+          message: `This class already has an entry scheduled on ${targetDay} Lecture ${targetPeriod}.`,
+        })
+      }
+
+      const deptId = getId(classRecord.department)
+      const matchedLibRoom =
+        (targetRoomId && rooms.find((r) => getId(r) === getId(targetRoomId))) ||
+        rooms.find((r) => getId(r.department) === deptId) ||
+        rooms[0] ||
+        null
+
+      entry.day = targetDay
+      entry.period = targetPeriod
+      entry.startTime = targetSlot.startTime
+      entry.endTime = targetSlot.endTime
+      entry.entryType = 'library'
+      entry.label = 'LIBRARY'
+      entry.subjectId = null
+      entry.teacherId = null
+      entry.roomId = matchedLibRoom?._id || null
+      entry.isLabBlock = false
+      entry.blockId = ''
+      entry.requiresRevalidation = false
+      await entry.save()
+
+      await entry.populate([
+        { path: 'subjectId', select: 'name code type isLab' },
+        { path: 'teacherId', select: 'name email' },
+        { path: 'roomId', select: 'name type capacity' },
+      ])
+
+      return res.json({ entry })
+    }
+
     const [classRecord, targetRoom, targetSubject, targetTeacher, configuration, allEntries, enrolledCount] =
       await Promise.all([
         Class.findById(entry.classId),
-        Room.findById(targetRoomId),
-        Subject.findById(targetSubjectId),
-        User.findById(targetTeacherId).select('name email availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods'),
+        targetRoomId ? Room.findById(targetRoomId) : Promise.resolve(null),
+        targetSubjectId ? Subject.findById(targetSubjectId) : Promise.resolve(null),
+        targetTeacherId
+          ? User.findById(targetTeacherId).select('name email availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
+          : Promise.resolve(null),
         getDefaultConfiguration(),
         Timetable.find({ status: { $in: ['draft', 'published'] } }).lean(),
         User.countDocuments({ class: entry.classId, role: 'student', isActive: true }),
@@ -739,6 +859,8 @@ async function updateTimetableEntry(req, res, next) {
     entry.period = targetPeriod
     entry.startTime = validation.slot.startTime
     entry.endTime = validation.slot.endTime
+    entry.entryType = targetSubject.isLab || targetSubject.type === 'Lab' ? 'lab' : 'lecture'
+    entry.label = ''
     entry.teacherId = targetTeacherId
     entry.roomId = targetRoomId
     entry.subjectId = targetSubjectId
@@ -994,26 +1116,33 @@ async function getConflicts(req, res, next) {
     const classConflicts = []
 
     for (const entry of timetableEntries) {
-      const sameTeacher = timetableEntries.filter(
-        (candidate) =>
-          String(candidate.teacherId) === String(entry.teacherId) &&
-          candidate.day === entry.day &&
-          candidate.period === entry.period &&
-          String(candidate._id) !== String(entry._id),
-      )
-      if (sameTeacher.length > 0) {
-        teacherConflicts.push({ entry, conflicting: sameTeacher })
+      if (entry.teacherId) {
+        const sameTeacher = timetableEntries.filter(
+          (candidate) =>
+            candidate.teacherId &&
+            String(candidate.teacherId) === String(entry.teacherId) &&
+            candidate.day === entry.day &&
+            candidate.period === entry.period &&
+            String(candidate._id) !== String(entry._id),
+        )
+        if (sameTeacher.length > 0) {
+          teacherConflicts.push({ entry, conflicting: sameTeacher })
+        }
       }
 
-      const sameRoom = timetableEntries.filter(
-        (candidate) =>
-          String(candidate.roomId) === String(entry.roomId) &&
-          candidate.day === entry.day &&
-          candidate.period === entry.period &&
-          String(candidate._id) !== String(entry._id),
-      )
-      if (sameRoom.length > 0) {
-        roomConflicts.push({ entry, conflicting: sameRoom })
+      if (entry.roomId && entry.entryType !== 'library') {
+        const sameRoom = timetableEntries.filter(
+          (candidate) =>
+            candidate.roomId &&
+            candidate.entryType !== 'library' &&
+            String(candidate.roomId) === String(entry.roomId) &&
+            candidate.day === entry.day &&
+            candidate.period === entry.period &&
+            String(candidate._id) !== String(entry._id),
+        )
+        if (sameRoom.length > 0) {
+          roomConflicts.push({ entry, conflicting: sameRoom })
+        }
       }
 
       const sameClass = timetableEntries.filter(
@@ -1291,9 +1420,11 @@ async function restoreClassVersion(req, res, next) {
       const slot = dailySlotsMap.get(`${item.day}:${item.period}`)
       return {
         classId,
-        subjectId: item.subjectId,
-        teacherId: item.teacherId,
-        roomId: item.roomId,
+        entryType: item.entryType || (item.isLabBlock ? 'lab' : 'lecture'),
+        label: item.label || '',
+        subjectId: item.subjectId || null,
+        teacherId: item.teacherId || null,
+        roomId: item.roomId || null,
         academicSession: targetVersion.academicSession || classRecord.academicYear || getCurrentAcademicYear(),
         day: item.day,
         period: item.period,

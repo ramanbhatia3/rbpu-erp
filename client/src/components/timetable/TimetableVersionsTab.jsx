@@ -258,8 +258,16 @@ function TimetableVersionsTab({ classId, classLabel, onRestored }) {
                       Version {ver.versionNumber}
                     </span>
                     <Badge color={actionMeta.color}>{actionMeta.label}</Badge>
-                    <Badge color={ver.status === 'published' ? 'green' : 'blue'}>
-                      {ver.status}
+                    <Badge
+                      color={
+                        ver.status === 'published'
+                          ? 'green'
+                          : ver.status === 'requires_revalidation'
+                            ? 'yellow'
+                            : 'blue'
+                      }
+                    >
+                      {ver.status === 'requires_revalidation' ? 'requires revalidation' : ver.status}
                     </Badge>
                     <Badge color="slate">{ver.entries?.length || 0} slots</Badge>
                   </div>

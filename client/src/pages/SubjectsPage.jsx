@@ -14,6 +14,7 @@ import Select from '../components/ui/Select'
 import Table from '../components/ui/Table'
 import useAuth from '../context/useAuth'
 import { getSemesterTerm } from '../utils/classDisplay'
+import { inferSubjectRoomType, normalizeRoomType, ROOM_TYPE_OPTIONS } from '../utils/roomTypes'
 
 const blankForm = {
   name: '',
@@ -24,8 +25,9 @@ const blankForm = {
   type: 'Theory',
   credits: 3,
   isLab: false,
-  weeklyPeriods: 3,
+  weeklyPeriods: 4,
   roomType: 'Classroom',
+  roomTypeManual: false,
   requiresConsecutivePeriods: false,
   consecutivePeriodCount: 2,
 }
@@ -64,12 +66,22 @@ function SubjectsPage() {
   const [saving, setSaving] = useState(false)
   const [deletingSubject, setDeletingSubject] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [lectureDefaults, setLectureDefaults] = useState({ theory: 4, lab: 2 })
 
   useEffect(() => {
     let active = true
-    api.get('/departments')
-      .then((response) => {
-        if (active) setDepartments(response.data.departments)
+    Promise.all([
+      api.get('/departments'),
+      api.get('/settings').catch(() => ({ data: { settings: {} } })),
+    ])
+      .then(([deptResponse, settingsResponse]) => {
+        if (!active) return
+        setDepartments(deptResponse.data.departments)
+        const s = settingsResponse?.data?.settings || {}
+        setLectureDefaults({
+          theory: Math.max(4, Number(s.defaultTheoryWeeklyLectures || 4)),
+          lab: Math.max(2, Number(s.defaultLabWeeklyLectures || 2)),
+        })
       })
       .catch((error) => {
         if (active) {
@@ -207,6 +219,7 @@ function SubjectsPage() {
     setEditingSubject(null)
     setForm({
       ...blankForm,
+      weeklyPeriods: lectureDefaults.theory,
       department: departmentId,
       class: classId,
     })
@@ -214,6 +227,11 @@ function SubjectsPage() {
   }
 
   function openEdit(item) {
+    const resolvedType = item.type || (item.isLab ? 'Lab' : 'Theory')
+    const isLabItem = Boolean(
+      item.isLab || resolvedType === 'Lab' || resolvedType === 'Practical' || resolvedType === 'Project' || resolvedType === 'Training',
+    )
+    const minWeekly = isLabItem ? 2 : 4
     setEditingSubject(item)
     setForm({
       name: item.name,
@@ -221,11 +239,12 @@ function SubjectsPage() {
       department: item.department?._id || item.department,
       class: item.class?._id || item.class,
       teacher: item.teacher?._id || item.teacher,
-      type: item.type || (item.isLab ? 'Lab' : 'Theory'),
+      type: resolvedType,
       credits: item.credits !== undefined && item.credits !== null ? item.credits : (item.isLab ? 1 : 3),
-      isLab: Boolean(item.isLab || item.type === 'Lab'),
-      weeklyPeriods: item.weeklyPeriods || 1,
-      roomType: item.roomType || (item.isLab ? 'Computer Lab' : 'Classroom'),
+      isLab: Boolean(item.isLab || resolvedType === 'Lab'),
+      weeklyPeriods: Math.max(minWeekly, item.weeklyPeriods || (isLabItem ? lectureDefaults.lab : lectureDefaults.theory)),
+      roomType: normalizeRoomType(item.roomType || inferSubjectRoomType(item)),
+      roomTypeManual: Boolean(item.roomType),
       requiresConsecutivePeriods: Boolean(item.requiresConsecutivePeriods),
       consecutivePeriodCount: item.consecutivePeriodCount || 2,
     })
@@ -243,27 +262,55 @@ function SubjectsPage() {
 
   function updateForm(event) {
     const { name, value } = event.target
-    setForm((current) => ({
-      ...current,
-      [name]: value,
-      ...(name === 'department' ? { class: '', teacher: '' } : {}),
-      ...(name === 'class' ? { teacher: '' } : {}),
-    }))
+    setForm((current) => {
+      const next = {
+        ...current,
+        [name]: value,
+        ...(name === 'department' ? { class: '', teacher: '' } : {}),
+        ...(name === 'class' ? { teacher: '' } : {}),
+      }
+      if (name === 'roomType') {
+        next.roomTypeManual = true
+      } else if ((name === 'name' || name === 'code') && !current.roomTypeManual) {
+        const inferred = inferSubjectRoomType({ ...next, isLab: next.type === 'Lab' })
+        next.roomType = inferred
+        if (inferred !== 'Classroom' && inferred !== 'Library' && inferred !== 'Seminar Hall' && next.type === 'Theory') {
+          next.type = 'Lab'
+          next.isLab = true
+          next.weeklyPeriods = lectureDefaults.lab
+          next.credits = next.credits === 3 ? 1 : next.credits
+          next.requiresConsecutivePeriods = false
+        }
+      }
+      return next
+    })
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
     setSaving(true)
+    const { roomTypeManual: _unusedManual, ...cleanForm } = form
+    const isPracticalOrLab = Boolean(
+      cleanForm.isLab ||
+      cleanForm.type === 'Lab' ||
+      cleanForm.type === 'Practical' ||
+      cleanForm.type === 'Project' ||
+      cleanForm.type === 'Training' ||
+      /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${cleanForm.code || ''} ${cleanForm.name || ''}`),
+    )
+    const minWeeklyForType = isPracticalOrLab ? 2 : 4
+    const weeklyPeriods = Math.min(12, Math.max(minWeeklyForType, Number(cleanForm.weeklyPeriods) || minWeeklyForType))
+    const wantsConsecutive = Boolean(cleanForm.requiresConsecutivePeriods) && weeklyPeriods >= 2
     const payload = {
-      ...form,
-      name: form.name.trim(),
-      code: form.code.trim(),
-      credits: Number(form.credits),
-      weeklyPeriods: Number(form.weeklyPeriods) || 1,
-      roomType: form.roomType || 'Classroom',
-      requiresConsecutivePeriods: Boolean(form.requiresConsecutivePeriods),
-      consecutivePeriodCount: form.requiresConsecutivePeriods
-        ? Number(form.consecutivePeriodCount) || 2
+      ...cleanForm,
+      name: cleanForm.name.trim(),
+      code: cleanForm.code.trim(),
+      credits: Number(cleanForm.credits),
+      weeklyPeriods,
+      roomType: normalizeRoomType(cleanForm.roomType || 'Classroom'),
+      requiresConsecutivePeriods: wantsConsecutive,
+      consecutivePeriodCount: wantsConsecutive
+        ? Math.min(weeklyPeriods, Math.max(2, Number(cleanForm.consecutivePeriodCount) || 2))
         : 1,
     }
 
@@ -482,17 +529,21 @@ function SubjectsPage() {
               onChange={(e) => {
                 const val = e.target.value
                 const isLabVal = val === 'Lab'
-                const isPracticalOrLab = val === 'Lab' || val === 'Practical'
-                setForm((prev) => ({
-                  ...prev,
-                  type: val,
-                  isLab: isLabVal,
-                  roomType: isPracticalOrLab ? 'Computer Lab' : 'Classroom',
-                  requiresConsecutivePeriods: isPracticalOrLab,
-                  consecutivePeriodCount: isPracticalOrLab ? (prev.consecutivePeriodCount || 2) : 1,
-                  weeklyPeriods: isPracticalOrLab ? 2 : prev.weeklyPeriods,
-                  credits: isLabVal ? (prev.credits === 3 || prev.credits === 4 ? 1 : prev.credits) : (prev.credits === 1 ? 3 : prev.credits),
-                }))
+                const isPracticalOrLab = val === 'Lab' || val === 'Practical' || val === 'Project' || val === 'Training'
+                setForm((prev) => {
+                  const weekly = isPracticalOrLab ? lectureDefaults.lab : lectureDefaults.theory
+                  return {
+                    ...prev,
+                    type: val,
+                    isLab: isLabVal,
+                    roomType: inferSubjectRoomType({ ...prev, type: val, isLab: isLabVal }),
+                    roomTypeManual: false,
+                    requiresConsecutivePeriods: false,
+                    consecutivePeriodCount: 1,
+                    weeklyPeriods: weekly,
+                    credits: isLabVal ? (prev.credits === 3 || prev.credits === 4 ? 1 : prev.credits) : (prev.credits === 1 ? 3 : prev.credits),
+                  }
+                })
               }}
               options={[
                 { value: 'Theory', label: 'Theory (100 Marks: 40 Int + 60 Ext)' },
@@ -519,32 +570,33 @@ function SubjectsPage() {
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              id="subject-weekly-periods"
-              label="Weekly periods"
-              name="weeklyPeriods"
-              type="number"
-              min="1"
-              max="12"
-              value={form.weeklyPeriods ?? 3}
-              onChange={updateForm}
-              required
-            />
+            <div>
+              <Input
+                id="subject-weekly-periods"
+                label="Weekly lectures"
+                name="weeklyPeriods"
+                type="number"
+                min={
+                  form.isLab || form.type === 'Lab' || form.type === 'Practical' || form.type === 'Project' || form.type === 'Training'
+                    ? 2
+                    : 4
+                }
+                max="12"
+                value={form.weeklyPeriods ?? 4}
+                onChange={updateForm}
+                required
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#8a919e]">
+                Min 4/wk for Theory · Min 2/wk for Practical / Lab
+              </p>
+            </div>
             <Select
               id="subject-room-type"
               label="Required room type"
               name="roomType"
               value={form.roomType || 'Classroom'}
               onChange={updateForm}
-              options={[
-                { value: 'Classroom', label: 'Classroom' },
-                { value: 'Computer Lab', label: 'Computer Lab' },
-                { value: 'Laboratory', label: 'Laboratory (Any)' },
-                { value: 'Science Lab', label: 'Science Lab' },
-                { value: 'Practical Lab', label: 'Practical Lab' },
-                { value: 'Workshop', label: 'Workshop' },
-                { value: 'Seminar Hall', label: 'Seminar Hall' },
-              ]}
+              options={ROOM_TYPE_OPTIONS}
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5 dark:border-[#242730]">

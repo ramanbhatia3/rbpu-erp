@@ -3,6 +3,16 @@ const { getCurrentAcademicYear } = require('../utils/academicYear')
 
 const timetableEntrySchema = new mongoose.Schema(
   {
+    entryType: {
+      type: String,
+      enum: ['lecture', 'lab', 'library'],
+      default: 'lecture',
+    },
+    label: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     classId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Class',
@@ -11,17 +21,17 @@ const timetableEntrySchema = new mongoose.Schema(
     subjectId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Subject',
-      required: true,
+      default: null,
     },
     teacherId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      default: null,
     },
     roomId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Room',
-      required: true,
+      default: null,
     },
     academicSession: {
       type: String,

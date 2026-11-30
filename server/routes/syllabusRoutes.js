@@ -8,6 +8,7 @@ const checkValidation = require('../utils/authValidation')
 const router = express.Router()
 const superadminOnly = [protect, authorizeRoles('superadmin')]
 const canReadAndMark = [protect, authorizeRoles('superadmin', 'teacher')]
+const canRead = [protect, authorizeRoles('superadmin', 'teacher', 'student')]
 
 const uploadSyllabus = multer({
   storage: multer.memoryStorage(),
@@ -44,7 +45,8 @@ router.post(
   '/calculate',
   ...canReadAndMark,
   body('classId').isMongoId().withMessage('Select a valid class.'),
-  body('requiredHours').isFloat({ min: 0, max: 500 }).withMessage('Required hours must be between 0 and 500.').toFloat(),
+  body('requiredHours').optional({ values: 'falsy' }).isFloat({ min: 0, max: 500 }).withMessage('Required hours must be between 0 and 500.').toFloat(),
+  body('minimumLectures').optional({ values: 'falsy' }).isInt({ min: 0, max: 1000 }).toInt(),
   body('semesterStartDate').optional({ values: 'falsy' }).matches(/^\d{4}-\d{2}-\d{2}$/),
   body('semesterEndDate').optional({ values: 'falsy' }).matches(/^\d{4}-\d{2}-\d{2}$/),
   checkValidation,
@@ -53,7 +55,7 @@ router.post(
 
 router.get(
   '/',
-  ...canReadAndMark,
+  ...canRead,
   query('department').optional().isMongoId(),
   query('class').optional().isMongoId(),
   checkValidation,
@@ -68,7 +70,10 @@ router.post(
   body('semesterEndDate').optional({ values: 'falsy' }).matches(/^\d{4}-\d{2}-\d{2}$/),
   body('subjects').isArray({ min: 1 }).withMessage('Include at least one subject in the syllabus plan.'),
   body('subjects.*.subject').isMongoId().withMessage('Each syllabus item must map to a class subject.'),
-  body('subjects.*.requiredHours').isFloat({ gt: 0, max: 500 }).withMessage('Each subject requires teaching hours greater than 0.').toFloat(),
+  body('subjects.*.requiredHours').optional({ values: 'falsy' }).isFloat({ min: 0, max: 500 }).withMessage('Required hours must be between 0 and 500.').toFloat(),
+  body('subjects.*.minimumLectures').optional({ values: 'falsy' }).isInt({ min: 1, max: 1000 }).withMessage('Minimum semester lectures must be at least 1.').toInt(),
+  body('subjects.*.weeklyTarget').optional({ values: 'falsy' }).isInt({ min: 1, max: 30 }).withMessage('Weekly target must be at least 1.').toInt(),
+  body('subjects.*.units').optional().isArray(),
   body('syncWeeklyPeriods').optional().isBoolean(),
   checkValidation,
   syllabusController.approveSyllabusPlan,
@@ -76,7 +81,7 @@ router.post(
 
 router.get(
   '/progress',
-  ...canReadAndMark,
+  ...canRead,
   query('department').optional().isMongoId(),
   query('class').optional().isMongoId(),
   query('semester').optional().isInt({ min: 1, max: 8 }),
@@ -88,7 +93,7 @@ router.patch(
   '/plans/:planId',
   ...superadminOnly,
   param('planId').isMongoId().withMessage('Lecture plan ID is invalid.'),
-  body('requiredHours').optional().isFloat({ gt: 0, max: 500 }).toFloat(),
+  body('requiredHours').optional().isFloat({ min: 0, max: 500 }).toFloat(),
   body('minimumLectures').optional().isInt({ min: 1, max: 1000 }).toInt(),
   body('weeklyTarget').optional().isInt({ min: 1, max: 30 }).toInt(),
   body('semesterStartDate').optional().matches(/^\d{4}-\d{2}-\d{2}$/),

@@ -3,6 +3,7 @@ const { body, param, query } = require('express-validator')
 const subjectController = require('../controllers/subjectController')
 const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
+const { ROOM_TYPE_ENUM, normalizeRoomType } = require('../utils/roomTypes')
 
 const router = express.Router()
 const canRead = [protect, authorizeRoles('superadmin', 'teacher')]
@@ -39,7 +40,14 @@ const optionalSubjectMeta = [
   body('externalMax').optional().isFloat({ min: 0 }).withMessage('External max marks must be non-negative.').toFloat(),
   body('totalMarks').optional().isFloat({ min: 0 }).withMessage('Total marks must be non-negative.').toFloat(),
   body('weeklyPeriods').optional().isInt({ min: 1, max: 12 }).withMessage('Weekly periods must be between 1 and 12.').toInt(),
-  body('roomType').optional().trim().notEmpty().withMessage('Room type is required when provided.'),
+  body('roomType')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('Room type is required when provided.')
+    .customSanitizer((val) => normalizeRoomType(val))
+    .isIn(ROOM_TYPE_ENUM)
+    .withMessage('Select a valid room type.'),
   body('isLab').optional().isBoolean().withMessage('Lab status must be true or false.'),
   body('requiresConsecutivePeriods').optional().isBoolean().withMessage('Consecutive period flag must be true or false.'),
   body('consecutivePeriodCount').optional().isInt({ min: 1, max: 6 }).withMessage('Consecutive period count must be between 1 and 6.').toInt(),

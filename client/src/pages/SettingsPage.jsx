@@ -15,31 +15,43 @@ const defaultSettings = {
   oddSemesterEnd: '',
   evenSemesterStart: '',
   evenSemesterEnd: '',
+  minSemesterLectures: 45,
+  defaultTheoryWeeklyLectures: 4,
+  defaultLabWeeklyLectures: 2,
 }
 
 const defaultTimetableConfig = {
   startTime: '09:00',
-  endTime: '16:00',
+  endTime: '16:30',
   lectureDuration: 50,
-  numberOfPeriods: 7,
+  slotGapMinutes: 1,
+  numberOfPeriods: 8,
+  minDailyPeriodsPerClass: 4,
+  maxDailyPeriodsPerClass: 9,
   maxDailyPeriodsPerTeacher: 6,
   workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-  breakName: 'Morning Break',
-  breakStart: '11:30',
-  breakEnd: '12:00',
-  lunchStart: '13:40',
-  lunchEnd: '14:20',
+  breakName: 'Break',
+  breakStart: '12:21',
+  breakEnd: '13:10',
+  autoFillLibraryGaps: true,
   customRules: '',
 }
 
 const allWeekDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const durationPresets = [15, 20, 30, 40, 45, 50, 60]
+const durationPresets = [30, 40, 45, 50, 60]
 
-const marksFormula = [
+const theoryMarksFormula = [
   { name: 'MST average', detail: 'Average of MST 1 and MST 2; rounded up', maxMarks: 24 },
   { name: 'Assignment average', detail: 'Average of 3 assignments; rounded up', maxMarks: 10 },
   { name: 'Attendance', detail: 'Attendance score; rounded up', maxMarks: 6 },
-  { name: 'Final exam', detail: 'Final exam score; rounded up', maxMarks: 60 },
+  { name: 'Final exam', detail: 'External exam score; rounded up', maxMarks: 60 },
+]
+
+const labMarksFormula = [
+  { name: 'Practical', detail: 'Continuous practical assessment', maxMarks: 10 },
+  { name: 'Viva 1', detail: 'Internal viva assessment 1', maxMarks: 10 },
+  { name: 'Viva 2', detail: 'Internal viva assessment 2', maxMarks: 10 },
+  { name: 'Final exam', detail: 'External practical exam score', maxMarks: 20 },
 ]
 
 function timeToMinutes(value) {
@@ -56,12 +68,13 @@ function minutesToTime(value) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
 }
 
-// Compute live preview of period and break timings from current form inputs.
+// Compute live preview of lectures and single break timings matching backend scheduler.
 function computeDynamicTimeline(config) {
   const startMinutes = timeToMinutes(config.startTime)
   const endMinutes = timeToMinutes(config.endTime)
   const duration = Math.max(15, Number(config.lectureDuration || 50))
-  const totalPeriods = Math.max(1, Number(config.numberOfPeriods || 7))
+  const totalPeriods = Math.max(1, Number(config.numberOfPeriods || 8))
+  const slotGap = Math.max(0, Number(config.slotGapMinutes ?? 1))
 
   if (endMinutes <= startMinutes) return []
 
@@ -79,50 +92,41 @@ function computeDynamicTimeline(config) {
     })
   }
 
-  const lunchStart = timeToMinutes(config.lunchStart)
-  const lunchEnd = timeToMinutes(config.lunchEnd)
-  if (config.lunchStart && config.lunchEnd && lunchEnd > lunchStart) {
-    intervals.push({
-      kind: 'lunch',
-      label: 'Lunch Break',
-      startTime: minutesToTime(lunchStart),
-      endTime: minutesToTime(lunchEnd),
-      startMinutes: lunchStart,
-      endMinutes: lunchEnd,
-    })
-  }
-
   intervals.sort((a, b) => a.startMinutes - b.startMinutes)
 
   const periods = []
-  let cursor = startMinutes
+  let nominalCursor = startMinutes
 
   for (let period = 1; period <= totalPeriods; period += 1) {
     let shifted = true
+    let displayStart = nominalCursor === startMinutes ? nominalCursor : nominalCursor + slotGap
+    let slotEnd = nominalCursor + duration
+
     while (shifted) {
       shifted = false
+      displayStart = nominalCursor === startMinutes ? nominalCursor : nominalCursor + slotGap
+      slotEnd = nominalCursor + duration
       for (const interval of intervals) {
-        const overlaps = cursor < interval.endMinutes && cursor + duration > interval.startMinutes
+        const overlaps = displayStart < interval.endMinutes && slotEnd > interval.startMinutes
         if (overlaps) {
-          cursor = Math.max(cursor, interval.endMinutes)
+          nominalCursor = Math.max(nominalCursor, interval.endMinutes)
           shifted = true
         }
       }
     }
 
-    const slotEnd = cursor + duration
     if (slotEnd > endMinutes) break
 
     periods.push({
       kind: 'period',
       period,
-      label: `Period ${period}`,
-      startTime: minutesToTime(cursor),
+      label: `Lecture ${period}`,
+      startTime: minutesToTime(displayStart),
       endTime: minutesToTime(slotEnd),
-      startMinutes: cursor,
+      startMinutes: displayStart,
       endMinutes: slotEnd,
     })
-    cursor = slotEnd
+    nominalCursor = slotEnd
   }
 
   const visibleBreaks = intervals.filter(
@@ -135,20 +139,24 @@ function computeDynamicTimeline(config) {
 function mapServerTimetableConfig(config) {
   if (!config) return defaultTimetableConfig
   const firstBreak = Array.isArray(config.breaks) && config.breaks[0] ? config.breaks[0] : null
+  const legacyLunch = !firstBreak && config.lunch?.startTime ? config.lunch : null
+  const activeBreak = firstBreak || (legacyLunch ? { name: 'Break', ...legacyLunch } : null)
   return {
     startTime: config.startTime || '09:00',
-    endTime: config.endTime || '16:00',
+    endTime: config.endTime || '16:30',
     lectureDuration: config.lectureDuration || 50,
-    numberOfPeriods: config.numberOfPeriods || 7,
+    slotGapMinutes: config.slotGapMinutes ?? 1,
+    numberOfPeriods: config.numberOfPeriods || 8,
+    minDailyPeriodsPerClass: config.minDailyPeriodsPerClass ?? 4,
+    maxDailyPeriodsPerClass: config.maxDailyPeriodsPerClass ?? 9,
     maxDailyPeriodsPerTeacher: config.maxDailyPeriodsPerTeacher || 6,
     workingDays: Array.isArray(config.workingDays) && config.workingDays.length > 0
       ? config.workingDays
       : defaultTimetableConfig.workingDays,
-    breakName: firstBreak?.name || 'Morning Break',
-    breakStart: firstBreak?.startTime || '',
-    breakEnd: firstBreak?.endTime || '',
-    lunchStart: config.lunch?.startTime || '',
-    lunchEnd: config.lunch?.endTime || '',
+    breakName: activeBreak?.name || 'Break',
+    breakStart: activeBreak?.startTime || '12:21',
+    breakEnd: activeBreak?.endTime || '13:10',
+    autoFillLibraryGaps: config.autoFillLibraryGaps !== false,
     customRules: config.customRules || '',
   }
 }
@@ -168,7 +176,10 @@ function SettingsPage() {
     Promise.all([api.get('/settings'), api.get('/timetable/config')])
       .then(([settingsResponse, configResponse]) => {
         if (!active) return
-        setSettings(settingsResponse.data.settings)
+        setSettings({
+          ...defaultSettings,
+          ...settingsResponse.data.settings,
+        })
         setTimetableConfig(mapServerTimetableConfig(configResponse.data.configuration))
         setAffectedTimetablesCount(configResponse.data.affectedTimetablesCount || 0)
         setLoadError('')
@@ -220,6 +231,16 @@ function SettingsPage() {
     })
   }
 
+  function applyStandardBellPreset() {
+    setTimetableConfig((current) => ({
+      ...defaultTimetableConfig,
+      workingDays: current.workingDays,
+      maxDailyPeriodsPerTeacher: current.maxDailyPeriodsPerTeacher,
+      customRules: current.customRules,
+    }))
+    toast.success('Loaded 9:00 AM – 4:30 PM (8 lectures + 50m break) preset. Click Save to apply.')
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
 
@@ -231,6 +252,13 @@ function SettingsPage() {
     const duration = Number(timetableConfig.lectureDuration)
     if (!Number.isFinite(duration) || duration < 15 || duration > 180) {
       toast.error('Lecture duration must be between 15 and 180 minutes.')
+      return
+    }
+
+    const minClassDaily = Number(timetableConfig.minDailyPeriodsPerClass)
+    const maxClassDaily = Number(timetableConfig.maxDailyPeriodsPerClass)
+    if (maxClassDaily < minClassDaily) {
+      toast.error('Max daily lectures per class must be greater than or equal to min daily lectures.')
       return
     }
 
@@ -249,6 +277,9 @@ function SettingsPage() {
         oddSemesterEnd: settings.oddSemesterEnd || '',
         evenSemesterStart: settings.evenSemesterStart || '',
         evenSemesterEnd: settings.evenSemesterEnd || '',
+        minSemesterLectures: Number(settings.minSemesterLectures) || 45,
+        defaultTheoryWeeklyLectures: Math.max(4, Number(settings.defaultTheoryWeeklyLectures) || 4),
+        defaultLabWeeklyLectures: Math.max(2, Number(settings.defaultLabWeeklyLectures) || 2),
       }
       const breaksPayload = timetableConfig.breakStart && timetableConfig.breakEnd
         ? [{
@@ -257,19 +288,20 @@ function SettingsPage() {
             endTime: timetableConfig.breakEnd,
           }]
         : []
-      const lunchPayload = timetableConfig.lunchStart && timetableConfig.lunchEnd
-        ? { startTime: timetableConfig.lunchStart, endTime: timetableConfig.lunchEnd }
-        : { startTime: '', endTime: '' }
 
       const timetablePayload = {
         startTime: timetableConfig.startTime,
         endTime: timetableConfig.endTime,
         lectureDuration: duration,
+        slotGapMinutes: Number(timetableConfig.slotGapMinutes ?? 1),
         numberOfPeriods: Number(timetableConfig.numberOfPeriods),
+        minDailyPeriodsPerClass: minClassDaily,
+        maxDailyPeriodsPerClass: maxClassDaily,
         maxDailyPeriodsPerTeacher: Number(timetableConfig.maxDailyPeriodsPerTeacher),
         workingDays: timetableConfig.workingDays,
         breaks: breaksPayload,
-        lunch: lunchPayload,
+        lunch: { startTime: '', endTime: '' },
+        autoFillLibraryGaps: timetableConfig.autoFillLibraryGaps !== false,
         customRules: timetableConfig.customRules.trim(),
       }
 
@@ -278,7 +310,10 @@ function SettingsPage() {
         api.put('/timetable/config', timetablePayload),
       ])
 
-      setSettings(settingsResponse.data.settings)
+      setSettings({
+        ...defaultSettings,
+        ...settingsResponse.data.settings,
+      })
       setTimetableConfig(mapServerTimetableConfig(configResponse.data.configuration))
       const affected = configResponse.data.affectedTimetablesCount || 0
       setAffectedTimetablesCount(affected)
@@ -332,7 +367,7 @@ function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">University Settings</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-          Configure academic defaults, dynamic timetable timings, and review the 100-mark grading formula.
+          Configure academic settings, syllabus lecture defaults, daily schedule slots, and theory/lab marking formulas.
         </p>
       </div>
 
@@ -375,6 +410,51 @@ function SettingsPage() {
                 </p>
               </div>
             </div>
+
+            <div className="border-t border-slate-100 pt-4 dark:border-[#242730]">
+              <p className="mb-3 text-sm font-semibold text-slate-800 dark:text-[#f1f3f6]">
+                Syllabus &amp; lecture count defaults
+              </p>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Input
+                  id="min-sem-lectures"
+                  name="minSemesterLectures"
+                  label="Min semester lectures"
+                  type="number"
+                  min="1"
+                  max="500"
+                  value={settings.minSemesterLectures ?? 45}
+                  onChange={updateField}
+                  required
+                />
+                <Input
+                  id="default-theory-weekly"
+                  name="defaultTheoryWeeklyLectures"
+                  label="Theory weekly min/default"
+                  type="number"
+                  min="4"
+                  max="12"
+                  value={settings.defaultTheoryWeeklyLectures ?? 4}
+                  onChange={updateField}
+                  required
+                />
+                <Input
+                  id="default-lab-weekly"
+                  name="defaultLabWeeklyLectures"
+                  label="Practical / Lab weekly min/default"
+                  type="number"
+                  min="2"
+                  max="12"
+                  value={settings.defaultLabWeeklyLectures ?? 2}
+                  onChange={updateField}
+                  required
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-500 dark:text-[#8a919e]">
+                Sets the minimum lectures required across a whole semester and default weekly lectures when adding Theory (min 4) or Practical / Lab (min 2) subjects.
+              </p>
+            </div>
+
             <div className="border-t border-slate-100 pt-4 dark:border-[#242730]">
               <p className="mb-3 text-sm font-semibold text-slate-800 dark:text-[#f1f3f6]">
                 Semester duration dates (used for syllabus lecture planning)
@@ -420,24 +500,59 @@ function SettingsPage() {
             <div>
               <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Marks formula</h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-                Marks are rounded up to the next whole number, including fractional scores.
+                Standard evaluation weights for Theory (100 marks) and Lab / Practical (50 marks) subjects.
               </p>
             </div>
-            <div className="divide-y divide-slate-100 dark:divide-[#242730]">
-              {marksFormula.map((item) => (
-                <div className="flex items-center justify-between gap-4 py-3" key={item.name}>
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-800 dark:text-[#f1f3f6]">{item.name}</p>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">{item.detail}</p>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                  Theory Subjects
+                </p>
+                <Badge color="blue">100 marks</Badge>
+              </div>
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-3.5 dark:divide-[#242730] dark:border-[#242730]">
+                {theoryMarksFormula.map((item) => (
+                  <div className="flex items-center justify-between gap-4 py-2.5" key={item.name}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-800 dark:text-[#f1f3f6]">{item.name}</p>
+                      <p className="text-xs text-slate-500 dark:text-[#8a919e]">{item.detail}</p>
+                    </div>
+                    <p className="whitespace-nowrap text-sm font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                      {item.maxMarks} marks
+                    </p>
                   </div>
-                  <p className="whitespace-nowrap font-semibold text-slate-900 dark:text-[#f1f3f6]">
-                    {item.maxMarks} marks
-                  </p>
+                ))}
+                <div className="flex items-center justify-between py-2.5 text-sm font-bold text-slate-900 dark:text-[#f1f3f6]">
+                  <p>Theory Total</p>
+                  <p>100 marks</p>
                 </div>
-              ))}
-              <div className="flex items-center justify-between py-3 font-semibold text-slate-900 dark:text-[#f1f3f6]">
-                <p>Total</p>
-                <p>100 marks</p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  Labs &amp; Practicals
+                </p>
+                <Badge color="green">50 marks</Badge>
+              </div>
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-3.5 dark:divide-[#242730] dark:border-[#242730]">
+                {labMarksFormula.map((item) => (
+                  <div className="flex items-center justify-between gap-4 py-2.5" key={item.name}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-800 dark:text-[#f1f3f6]">{item.name}</p>
+                      <p className="text-xs text-slate-500 dark:text-[#8a919e]">{item.detail}</p>
+                    </div>
+                    <p className="whitespace-nowrap text-sm font-semibold text-slate-900 dark:text-[#f1f3f6]">
+                      {item.maxMarks} marks
+                    </p>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between py-2.5 text-sm font-bold text-slate-900 dark:text-[#f1f3f6]">
+                  <p>Lab Total</p>
+                  <p>50 marks</p>
+                </div>
               </div>
             </div>
           </Card>
@@ -448,14 +563,19 @@ function SettingsPage() {
             <div>
               <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f3f6]">Academic timetable settings</h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-                Configure working days, dynamic period timings, breaks, lunch, and daily teacher limits.
+                50-minute lectures, one single 50-minute break (no separate lunch), and class daily lecture limits (4 min – 9 max, not daily peak).
               </p>
             </div>
-            {affectedTimetablesCount > 0 && (
-              <Badge color="amber">
-                {affectedTimetablesCount} active timetable{affectedTimetablesCount === 1 ? '' : 's'}
-              </Badge>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="secondary" className="px-3 py-1.5 text-xs" onClick={applyStandardBellPreset}>
+                Apply 9:00–4:30 Preset
+              </Button>
+              {affectedTimetablesCount > 0 && (
+                <Badge color="amber">
+                  {affectedTimetablesCount} active timetable{affectedTimetablesCount === 1 ? '' : 's'}
+                </Badge>
+              )}
+            </div>
           </div>
 
           {affectedTimetablesCount > 0 && (
@@ -488,7 +608,7 @@ function SettingsPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <Input
               id="tt-start-time"
               name="startTime"
@@ -510,7 +630,7 @@ function SettingsPage() {
             <Input
               id="tt-periods"
               name="numberOfPeriods"
-              label="Periods per day"
+              label="Lecture slots / day"
               type="number"
               min="1"
               max="12"
@@ -519,9 +639,31 @@ function SettingsPage() {
               required
             />
             <Input
+              id="tt-min-class-daily"
+              name="minDailyPeriodsPerClass"
+              label="Min lectures / day (class)"
+              type="number"
+              min="1"
+              max="12"
+              value={timetableConfig.minDailyPeriodsPerClass}
+              onChange={updateTimetableField}
+              required
+            />
+            <Input
+              id="tt-max-class-daily"
+              name="maxDailyPeriodsPerClass"
+              label="Max lectures / day (class)"
+              type="number"
+              min="1"
+              max="12"
+              value={timetableConfig.maxDailyPeriodsPerClass}
+              onChange={updateTimetableField}
+              required
+            />
+            <Input
               id="tt-max-teacher-daily"
               name="maxDailyPeriodsPerTeacher"
-              label="Max daily periods / teacher"
+              label="Max daily / teacher"
               type="number"
               min="1"
               max="12"
@@ -531,53 +673,58 @@ function SettingsPage() {
             />
           </div>
 
-          <div className="space-y-2">
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-4">
-              <div className="w-full sm:w-44">
-                <Input
-                  id="tt-duration"
-                  name="lectureDuration"
-                  label="Lecture duration (min)"
-                  type="number"
-                  min="15"
-                  max="180"
-                  value={timetableConfig.lectureDuration}
-                  onChange={updateTimetableField}
-                  required
-                />
-              </div>
-              <div className="flex flex-wrap gap-1.5 sm:pb-1">
-                {durationPresets.map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() => setTimetableConfig((cur) => ({ ...cur, lectureDuration: mins }))}
-                    className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                      Number(timetableConfig.lectureDuration) === mins
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#d1d6e0]'
-                    }`}
-                  >
-                    {mins}m
-                  </button>
-                ))}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-2 sm:col-span-2">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3">
+                <div className="w-full sm:w-40">
+                  <Input
+                    id="tt-duration"
+                    name="lectureDuration"
+                    label="Lecture duration (min)"
+                    type="number"
+                    min="15"
+                    max="180"
+                    value={timetableConfig.lectureDuration}
+                    onChange={updateTimetableField}
+                    required
+                  />
+                </div>
+                <div className="w-full sm:w-36">
+                  <Input
+                    id="tt-slot-gap"
+                    name="slotGapMinutes"
+                    label="Transition offset (m)"
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={timetableConfig.slotGapMinutes}
+                    onChange={updateTimetableField}
+                    required
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 sm:pb-1">
+                  {durationPresets.map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setTimetableConfig((cur) => ({ ...cur, lectureDuration: mins }))}
+                      className={`min-h-9 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                        Number(timetableConfig.lectureDuration) === mins
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#d1d6e0]'
+                      }`}
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <Input
-              id="tt-break-name"
-              name="breakName"
-              label="Break name"
-              value={timetableConfig.breakName}
-              onChange={updateTimetableField}
-              placeholder="Morning Break"
-            />
             <Input
               id="tt-break-start"
               name="breakStart"
-              label="Break start"
+              label="Single break start"
               type="time"
               value={timetableConfig.breakStart}
               onChange={updateTimetableField}
@@ -585,50 +732,71 @@ function SettingsPage() {
             <Input
               id="tt-break-end"
               name="breakEnd"
-              label="Break end"
+              label="Single break end"
               type="time"
               value={timetableConfig.breakEnd}
               onChange={updateTimetableField}
             />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <Input
-              id="tt-lunch-start"
-              name="lunchStart"
-              label="Lunch start"
-              type="time"
-              value={timetableConfig.lunchStart}
+              id="tt-break-name"
+              name="breakName"
+              label="Break label (one combined break)"
+              value={timetableConfig.breakName}
               onChange={updateTimetableField}
+              placeholder="Break"
             />
             <Input
-              id="tt-lunch-end"
-              name="lunchEnd"
-              label="Lunch end"
-              type="time"
-              value={timetableConfig.lunchEnd}
+              id="tt-custom-rules"
+              name="customRules"
+              label="Custom scheduling notes (optional)"
+              maxLength={500}
+              value={timetableConfig.customRules}
               onChange={updateTimetableField}
+              placeholder="e.g. Balance 4 to 8 lectures per day across the week"
             />
           </div>
 
-          <Input
-            id="tt-custom-rules"
-            name="customRules"
-            label="Custom scheduling notes (optional)"
-            maxLength={500}
-            value={timetableConfig.customRules}
-            onChange={updateTimetableField}
-            placeholder="e.g. Prefer morning hours for core theory subjects"
-          />
+          <label
+            htmlFor="tt-auto-fill-library"
+            className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm transition hover:border-blue-300 dark:border-[#242730] dark:bg-[#101216] dark:hover:border-blue-500/40"
+          >
+            <input
+              id="tt-auto-fill-library"
+              name="autoFillLibraryGaps"
+              type="checkbox"
+              checked={timetableConfig.autoFillLibraryGaps !== false}
+              onChange={(event) =>
+                setTimetableConfig((current) => ({
+                  ...current,
+                  autoFillLibraryGaps: event.target.checked,
+                }))
+              }
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-[#363b47] dark:bg-[#15171c]"
+            />
+            <div>
+              <span className="font-semibold text-slate-800 dark:text-[#f1f3f6]">
+                Automatically fill internal mid-day gaps with Library
+              </span>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8a919e]">
+                Follows the RBPU timetable format: keeps Lecture 1 through the day&apos;s final class contiguous by filling empty mid-day gaps with LIBRARY while leaving light-day trailing afternoon hours open.
+              </p>
+            </div>
+          </label>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#242730] dark:bg-[#101216]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-slate-800 dark:text-[#f1f3f6]">
-                Dynamic daily schedule preview
+                Daily lecture &amp; break schedule preview
               </p>
               <Badge color={previewPeriodCount === Number(timetableConfig.numberOfPeriods) ? 'green' : 'amber'}>
-                {previewPeriodCount} of {timetableConfig.numberOfPeriods} periods fit in operating hours
+                {previewPeriodCount} of {timetableConfig.numberOfPeriods} lectures fit in operating hours
               </Badge>
             </div>
             {previewTimeline.length > 0 ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
                 {previewTimeline.map((item) => (
                   <div
                     key={`${item.kind}-${item.label}-${item.startTime}`}
@@ -645,7 +813,7 @@ function SettingsPage() {
               </div>
             ) : (
               <p className="text-xs text-red-600 dark:text-rose-400">
-                No valid period slots fit within the selected start and end time.
+                No valid lecture slots fit within the selected start and end time.
               </p>
             )}
           </div>

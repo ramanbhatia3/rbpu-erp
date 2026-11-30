@@ -1,4 +1,5 @@
 const mongoose = require('mongoose')
+const { ROOM_TYPE_ENUM } = require('../utils/roomTypes')
 
 const roomSchema = new mongoose.Schema(
   {
@@ -23,21 +24,12 @@ const roomSchema = new mongoose.Schema(
     capacity: {
       type: Number,
       required: true,
+      default: 80,
       min: 1,
     },
     type: {
       type: String,
-      enum: [
-        'Classroom',
-        'Computer Lab',
-        'Laboratory',
-        'Science Lab',
-        'Practical Lab',
-        'Workshop',
-        'Seminar Hall',
-        'Conference Room',
-        'Office',
-      ],
+      enum: ROOM_TYPE_ENUM,
       default: 'Classroom',
     },
     department: {

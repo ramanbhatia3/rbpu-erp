@@ -23,9 +23,9 @@ const DEFAULT_THEORY_COMPONENTS = [
 ]
 
 const DEFAULT_LAB_COMPONENTS = [
+  { name: 'Practical', maxMarks: 10, group: 'lab_internal' },
   { name: 'Viva 1', maxMarks: 10, group: 'lab_internal' },
   { name: 'Viva 2', maxMarks: 10, group: 'lab_internal' },
-  { name: 'Lab Record', maxMarks: 10, group: 'lab_internal' },
   { name: 'Final Exam', maxMarks: 20, group: 'lab_external' },
 ]
 
@@ -53,7 +53,8 @@ function buildMarksFormValues(loadedMarks) {
     const studentScores = {}
 
     for (const component of mark.components) {
-      studentScores[component.name] = String(component.marksObtained)
+      const normalizedName = component.name === 'Lab Record' ? 'Practical' : component.name
+      studentScores[normalizedName] = String(component.marksObtained)
     }
 
     formValues[studentId] = studentScores
@@ -493,7 +494,7 @@ function TeacherMarksPage({ isAdmin = false }) {
             <span>
               Evaluation Scheme: <strong className="text-slate-800 dark:text-[#f1f3f6]">
                 {selectedSubject.isLab
-                  ? '50 Marks: 30 Internal (Viva 1 [10], Viva 2 [10], Lab Record [10]) + 20 External'
+                  ? '50 Marks: 30 Internal (Practical [10], Viva 1 [10], Viva 2 [10]) + 20 External (Final Exam)'
                   : '100 Marks: 40 Internal (MST 1 & 2 [24], Assn 1-3 [10], Att [6]) + 60 External'}
               </strong>
             </span>

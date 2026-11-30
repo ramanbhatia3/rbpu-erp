@@ -1,4 +1,4 @@
-const marksFormulaVersion = 2
+const marksFormulaVersion = 3
 
 const theoryMarksGroups = [
   { key: 'mst', label: 'MST Average', maxMarks: 24, componentCount: 2 },
@@ -23,9 +23,9 @@ const labMarksGroups = [
 ]
 
 const defaultLabMarksComponents = [
+  { name: 'Practical', maxMarks: 10, group: 'lab_internal' },
   { name: 'Viva 1', maxMarks: 10, group: 'lab_internal' },
   { name: 'Viva 2', maxMarks: 10, group: 'lab_internal' },
-  { name: 'Lab Record', maxMarks: 10, group: 'lab_internal' },
   { name: 'Final Exam', maxMarks: 20, group: 'lab_external' },
 ]
 
@@ -38,7 +38,8 @@ function isLabSubject(subject) {
   return Boolean(
     subject.isLab === true ||
     subject.type === 'Lab' ||
-    (typeof subject.name === 'string' && /\b(lab|practical|workshop)\b/i.test(subject.name)) ||
+    subject.type === 'Practical' ||
+    (typeof subject.name === 'string' && /\b(lab|laboratory|practical|workshop)\b/i.test(subject.name)) ||
     (typeof subject.code === 'string' && /lab/i.test(subject.code))
   )
 }

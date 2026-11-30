@@ -18,6 +18,9 @@ async function getMarksSettings() {
     settings.marksComponents = defaultMarksComponents.map((component) => ({
       ...component,
     }))
+    if (!settings.minSemesterLectures) settings.minSemesterLectures = 45
+    if (!settings.defaultTheoryWeeklyLectures) settings.defaultTheoryWeeklyLectures = 3
+    if (!settings.defaultLabWeeklyLectures) settings.defaultLabWeeklyLectures = 1
     settings.marksFormulaVersion = marksFormulaVersion
     await settings.save()
   }
@@ -120,8 +123,11 @@ function calculateLabMarks(components, passingPercentage, { allowPartial = false
   const displayComponents = []
   for (const configured of defaultLabMarksComponents) {
     let submitted = submittedByName.get(configured.name)
+    if (!submitted && configured.name === 'Practical') {
+      submitted = submittedByName.get('Lab Record')
+    }
     if (!submitted && configured.name === 'Final Exam') {
-      submitted = submittedByName.get('External Practical Exam')
+      submitted = submittedByName.get('External Practical Exam') || submittedByName.get('Final')
     }
 
     if (!submitted) {
@@ -181,6 +187,7 @@ function calculateMarks(
   { allowHistorical = false, allowPartial = false, subject = null } = {},
 ) {
   const hasDistinctLabComponents = components.some((c) =>
+    c.name === 'Practical' ||
     c.name === 'Viva 1' ||
     c.name === 'Viva 2' ||
     c.name === 'Lab Record' ||

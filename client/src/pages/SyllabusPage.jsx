@@ -17,10 +17,25 @@ function getErrorMessage(error, fallback) {
   return error.response?.data?.errors?.[0]?.msg || error.response?.data?.message || fallback
 }
 
+function isPracticalOrLabSubject(item) {
+  return Boolean(
+    item?.isLab ||
+    item?.type === 'Lab' ||
+    item?.type === 'Practical' ||
+    item?.type === 'Project' ||
+    item?.type === 'Training' ||
+    /\b(lab|laboratory|workshop|practical|project|mp\s*lab)\b/i.test(`${item?.code || ''} ${item?.name || ''}`),
+  )
+}
+
 function SyllabusPage() {
   const { user } = useAuth()
   const isAdmin = user.role === 'superadmin'
+  const isStudent = user.role === 'student'
+  const canLogProgress = isAdmin || user.role === 'teacher'
   const [activeTab, setActiveTab] = useState(isAdmin ? 'upload' : 'progress')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState('all')
 
   const [departments, setDepartments] = useState([])
   const [classes, setClasses] = useState([])
@@ -39,8 +54,13 @@ function SyllabusPage() {
   const [syncWeeklyPeriods, setSyncWeeklyPeriods] = useState(true)
   const [savingPlan, setSavingPlan] = useState(false)
 
-  // Lecture calculation helper preview
+  // Lecture calculation helper preview & defaults from Settings
   const [calcPreview, setCalcPreview] = useState(null)
+  const [lectureDefaults, setLectureDefaults] = useState({
+    minSemesterLectures: 45,
+    defaultTheoryWeeklyLectures: 4,
+    defaultLabWeeklyLectures: 2,
+  })
 
   // Progress dashboard state
   const [progressDepartment, setProgressDepartment] = useState('')
@@ -122,6 +142,17 @@ function SyllabusPage() {
     }
   }, [selectedDepartment, isAdmin])
 
+  function toEditableUnits(rawUnits) {
+    if (!Array.isArray(rawUnits) || rawUnits.length === 0) {
+      return [{ title: '', topicsText: '', hours: '' }]
+    }
+    return rawUnits.map((unit) => ({
+      title: unit.title || '',
+      topicsText: Array.isArray(unit.topics) ? unit.topics.join(', ') : (unit.topicsText || ''),
+      hours: unit.hours ? String(unit.hours) : '',
+    }))
+  }
+
   useEffect(() => {
     if (!selectedClassId || !isAdmin) return undefined
 
@@ -129,18 +160,43 @@ function SyllabusPage() {
     Promise.all([
       api.get(`/classes/${selectedClassId}/subjects`),
       api.post('/syllabus/calculate', { classId: selectedClassId, requiredHours: 45 }),
+      api.get('/syllabus', { params: { class: selectedClassId } }).catch(() => ({ data: { syllabi: [] } })),
     ])
-      .then(([subjectResponse, calcResponse]) => {
+      .then(([subjectResponse, calcResponse, syllabiResponse]) => {
         if (!active) return
         const subjects = subjectResponse.data.subjects || []
         setClassSubjects(subjects)
         const calc = calcResponse.data.calculation
+        const defaults = calcResponse.data.lectureDefaults || {
+          minSemesterLectures: 45,
+          defaultTheoryWeeklyLectures: 4,
+          defaultLabWeeklyLectures: 2,
+        }
+        setLectureDefaults(defaults)
         setSemesterStartDate(calc.semesterStartDate)
         setSemesterEndDate(calc.semesterEndDate)
         setCalcPreview({
           ...calc,
           holidayCount: calcResponse.data.holidayCount || 0,
         })
+
+        const latestSyllabus = (syllabiResponse.data?.syllabi || [])[0]
+        if (latestSyllabus?.subjects?.length) {
+          setExtractionMeta({
+            fileName: latestSyllabus.fileName || '',
+            fileType: latestSyllabus.fileType || 'manual',
+            extractionMethod: latestSyllabus.extractionMethod || 'manual',
+            extractedText: latestSyllabus.extractedText || '',
+          })
+          setExtractedSubjects(
+            latestSyllabus.subjects.map((sub) => ({
+              ...sub,
+              subject: sub.subject?._id || sub.subject || '',
+              units: toEditableUnits(sub.units),
+              needsManualReview: false,
+            })),
+          )
+        }
       })
       .catch((error) => {
         if (active) toast.error(getErrorMessage(error, 'Unable to load class syllabus settings.'))
@@ -200,7 +256,7 @@ function SyllabusPage() {
       setExtractedSubjects((current) =>
         current.map((item, idx) =>
           idx === index
-            ? { ...item, requiredHours: requiredHoursValue, minimumLectures: 0, weeklyTarget: 0, needsManualReview: true }
+            ? { ...item, requiredHours: requiredHoursValue, needsManualReview: true }
             : item,
         ),
       )
@@ -226,7 +282,7 @@ function SyllabusPage() {
                 ...item,
                 requiredHours: hours,
                 minimumLectures: calc.minimumLectures,
-                weeklyTarget: calc.weeklyTarget,
+                weeklyTarget: item.weeklyTarget || calc.weeklyTarget,
                 needsManualReview: false,
               }
             : item,
@@ -235,6 +291,25 @@ function SyllabusPage() {
     } catch (error) {
       toast.error(getErrorMessage(error, 'Unable to recalculate lecture targets.'))
     }
+  }
+
+  function updateMinLecturesRow(index, value) {
+    const mins = Number(value)
+    const duration = Number(calcPreview?.lectureDurationMinutes || 50)
+    setExtractedSubjects((current) =>
+      current.map((item, idx) => {
+        if (idx !== index) return item
+        const nextHours = Number.isFinite(mins) && mins > 0
+          ? Number(((mins * duration) / 60).toFixed(1))
+          : item.requiredHours
+        return {
+          ...item,
+          minimumLectures: value,
+          requiredHours: nextHours,
+          needsManualReview: !(Number(value) > 0),
+        }
+      }),
+    )
   }
 
   async function handleExtractFile(event) {
@@ -266,7 +341,12 @@ function SyllabusPage() {
         extractionMethod: response.data.extractionMethod,
         extractedText: response.data.extractedText,
       })
-      setExtractedSubjects(response.data.subjects || [])
+      setExtractedSubjects(
+        (response.data.subjects || []).map((item) => ({
+          ...item,
+          units: toEditableUnits(item.units),
+        })),
+      )
       setExtractionWarnings(response.data.warnings || [])
       toast.success(`Extracted ${response.data.subjects?.length || 0} subject(s) for review.`)
     } catch (error) {
@@ -276,21 +356,49 @@ function SyllabusPage() {
     }
   }
 
+  function createRowFromSubject(subjectItem) {
+    const isLabItem = isPracticalOrLabSubject(subjectItem)
+    const minLec = lectureDefaults.minSemesterLectures || 45
+    const duration = Number(calcPreview?.lectureDurationMinutes || 50)
+    const minWeeklyFloor = isLabItem ? 2 : 4
+    const fallbackWeekly = isLabItem
+      ? Math.max(2, lectureDefaults.defaultLabWeeklyLectures || 2)
+      : Math.max(4, lectureDefaults.defaultTheoryWeeklyLectures || 4)
+    const weekly = Math.max(minWeeklyFloor, subjectItem?.weeklyPeriods || fallbackWeekly)
+    return {
+      subject: subjectItem?._id || '',
+      name: subjectItem?.name || '',
+      code: subjectItem?.code || '',
+      type: subjectItem?.type || 'Theory',
+      requiredHours: Number(((minLec * duration) / 60).toFixed(1)),
+      minimumLectures: minLec,
+      weeklyTarget: weekly,
+      units: [{ title: '', topicsText: '', hours: '' }],
+      needsManualReview: false,
+    }
+  }
+
   function addManualSubjectRow() {
     setExtractedSubjects((current) => [
       ...current,
-      {
-        subject: classSubjects[0]?._id || '',
-        name: classSubjects[0]?.name || '',
-        code: classSubjects[0]?.code || '',
-        type: classSubjects[0]?.type || 'Theory',
-        requiredHours: '',
-        minimumLectures: 0,
-        weeklyTarget: 0,
-        units: [],
-        needsManualReview: true,
-      },
+      createRowFromSubject(classSubjects[0] || null),
     ])
+  }
+
+  function populateAllClassSubjects() {
+    if (classSubjects.length === 0) {
+      toast.error('No subjects are assigned to this class yet.')
+      return
+    }
+    const existingIds = new Set(extractedSubjects.map((item) => String(item.subject)))
+    const additions = classSubjects
+      .filter((sub) => !existingIds.has(String(sub._id)))
+      .map((sub) => createRowFromSubject(sub))
+    if (additions.length === 0) {
+      toast.success('All class subjects are already listed below.')
+      return
+    }
+    setExtractedSubjects((current) => [...current, ...additions])
   }
 
   function updateExtractedRow(index, field, value) {
@@ -299,15 +407,59 @@ function SyllabusPage() {
         if (idx !== index) return item
         if (field === 'subject') {
           const matched = classSubjects.find((sub) => sub._id === value)
+          const isLabItem = isPracticalOrLabSubject(matched)
+          const minWeeklyFloor = isLabItem ? 2 : 4
+          const defaultWeekly = Math.max(
+            minWeeklyFloor,
+            matched?.weeklyPeriods || (
+              isLabItem ? lectureDefaults.defaultLabWeeklyLectures : lectureDefaults.defaultTheoryWeeklyLectures
+            ),
+          )
           return {
             ...item,
             subject: value,
             name: matched?.name || item.name,
             code: matched?.code || item.code,
             type: matched?.type || item.type,
+            weeklyTarget: defaultWeekly,
           }
         }
         return { ...item, [field]: value }
+      }),
+    )
+  }
+
+  function addUnitToRow(subjectIndex) {
+    setExtractedSubjects((current) =>
+      current.map((item, idx) =>
+        idx === subjectIndex
+          ? {
+              ...item,
+              units: [...(item.units || []), { title: '', topicsText: '', hours: '' }],
+            }
+          : item,
+      ),
+    )
+  }
+
+  function updateUnitInRow(subjectIndex, unitIndex, field, value) {
+    setExtractedSubjects((current) =>
+      current.map((item, idx) => {
+        if (idx !== subjectIndex) return item
+        const nextUnits = (item.units || []).map((unit, uIdx) =>
+          uIdx === unitIndex ? { ...unit, [field]: value } : unit,
+        )
+        return { ...item, units: nextUnits }
+      }),
+    )
+  }
+
+  function removeUnitFromRow(subjectIndex, unitIndex) {
+    setExtractedSubjects((current) =>
+      current.map((item, idx) => {
+        if (idx !== subjectIndex) return item
+        const nextUnits = (item.units || []).filter((_, uIdx) => uIdx !== unitIndex)
+        return { ...item, units: nextUnits }
       }),
     )
   }
@@ -328,8 +480,10 @@ function SyllabusPage() {
         toast.error(`Map "${item.name || 'each subject'}" to an existing class subject before saving.`)
         return
       }
-      if (!Number(item.requiredHours) || Number(item.requiredHours) <= 0) {
-        toast.error(`Enter valid required teaching hours for "${item.name}".`)
+      const hasValidHours = Number(item.requiredHours) > 0
+      const hasValidLectures = Number(item.minimumLectures) > 0
+      if (!hasValidHours && !hasValidLectures) {
+        toast.error(`Enter minimum semester lectures or required hours for "${item.name}".`)
         return
       }
     }
@@ -348,10 +502,19 @@ function SyllabusPage() {
         subjects: extractedSubjects.map((item) => ({
           subject: item.subject,
           name: item.name,
-          requiredHours: Number(item.requiredHours),
+          requiredHours: Number(item.requiredHours) || 0,
           minimumLectures: Number(item.minimumLectures) || undefined,
           weeklyTarget: Number(item.weeklyTarget) || undefined,
-          units: item.units || [],
+          units: (item.units || [])
+            .map((unit) => ({
+              title: String(unit.title || '').trim(),
+              topics: String(unit.topicsText || '')
+                .split(/[\r\n,;]+/)
+                .map((topic) => topic.trim())
+                .filter(Boolean),
+              hours: Math.max(0, Number(unit.hours || 0)),
+            }))
+            .filter((unit) => unit.title || unit.topics.length > 0),
         })),
       })
 
@@ -433,18 +596,33 @@ function SyllabusPage() {
   }
 
   const behindPlans = plans.filter((plan) => plan.behindSchedule)
+  const filteredPlans = plans.filter((plan) => {
+    const isPrac = isPracticalOrLabSubject(plan.subject)
+    if (typeFilter === 'theory' && isPrac) return false
+    if (typeFilter === 'practical' && !isPrac) return false
+    const needle = searchQuery.trim().toLowerCase()
+    if (!needle) return true
+    const unitBlob = (plan.units || [])
+      .map((u) => `${u.title || ''} ${(u.topics || []).join(' ')}`)
+      .join(' ')
+    return `${plan.subject?.name || ''} ${plan.subject?.code || ''} ${plan.class?.name || ''} ${unitBlob}`
+      .toLowerCase()
+      .includes(needle)
+  })
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">
-            Syllabus Planning &amp; Completion
+            {isStudent ? 'Subject Syllabus & Study Plan' : 'Syllabus Planning & Completion'}
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
             {isAdmin
-              ? 'Upload syllabi, calculate semester lecture targets, and monitor completion progress.'
-              : 'Track your subject lecture targets, monthly plans, and record completed lectures.'}
+              ? 'Upload or enter subject syllabi, set Theory (min 4/wk) & Practical (min 2/wk) lecture targets, and monitor completion.'
+              : isStudent
+                ? 'View the complete syllabus units, topics, faculty, and semester lecture plan for each of your subjects.'
+                : 'Inspect your subject syllabus units and topics, track monthly targets, and log delivered lectures.'}
           </p>
         </div>
         {isAdmin && (
@@ -540,6 +718,9 @@ function SyllabusPage() {
                 <Button className="flex-1 sm:flex-none" type="submit" disabled={extracting || !selectedClassId}>
                   {extracting ? 'Extracting...' : 'Extract syllabus'}
                 </Button>
+                <Button className="flex-1 sm:flex-none" type="button" variant="secondary" onClick={populateAllClassSubjects} disabled={!selectedClassId || classSubjects.length === 0}>
+                  Load class subjects
+                </Button>
                 <Button className="flex-1 sm:flex-none" type="button" variant="secondary" onClick={addManualSubjectRow} disabled={!selectedClassId}>
                   + Add subject row
                 </Button>
@@ -619,28 +800,28 @@ function SyllabusPage() {
                         id={`hours-${index}`}
                         label="Required hours"
                         type="number"
-                        min="1"
+                        min="0"
                         max="500"
+                        step="0.5"
                         value={row.requiredHours}
                         onChange={(event) => recalculateRow(index, event.target.value)}
                         placeholder="e.g. 45"
-                        required
                       />
                       <Input
                         id={`min-lec-${index}`}
-                        label="Min lectures"
+                        label="Min lectures (sem)"
                         type="number"
                         min="1"
                         max="1000"
                         value={row.minimumLectures}
-                        onChange={(event) => updateExtractedRow(index, 'minimumLectures', event.target.value)}
+                        onChange={(event) => updateMinLecturesRow(index, event.target.value)}
                         required
                       />
                       <Input
                         id={`weekly-target-${index}`}
-                        label="Weekly target"
+                        label="Weekly lectures"
                         type="number"
-                        min="1"
+                        min={isPracticalOrLabSubject(row) ? 2 : 4}
                         max="30"
                         value={row.weeklyTarget}
                         onChange={(event) => updateExtractedRow(index, 'weeklyTarget', event.target.value)}
@@ -651,6 +832,69 @@ function SyllabusPage() {
                           Remove
                         </Button>
                       </div>
+                    </div>
+
+                    <div className="space-y-2 border-t border-slate-200/70 pt-3 dark:border-[#242730]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-700 dark:text-[#d1d6e0]">
+                          Syllabus Units &amp; Topics
+                        </p>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="px-2.5 py-1 text-xs"
+                          onClick={() => addUnitToRow(index)}
+                        >
+                          + Add Unit
+                        </Button>
+                      </div>
+                      {(row.units || []).length > 0 ? (
+                        <div className="space-y-2">
+                          {(row.units || []).map((unit, uIdx) => (
+                            <div
+                              key={`${index}-unit-${uIdx}`}
+                              className="grid gap-2 rounded-lg border border-slate-200 bg-white/70 p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_5.5rem_auto] sm:items-end dark:border-[#242730] dark:bg-[#101216]"
+                            >
+                              <Input
+                                id={`unit-title-${index}-${uIdx}`}
+                                label={`Unit ${uIdx + 1} title`}
+                                value={unit.title || ''}
+                                onChange={(event) => updateUnitInRow(index, uIdx, 'title', event.target.value)}
+                                placeholder={`e.g. Unit ${uIdx + 1}: Basics`}
+                              />
+                              <Input
+                                id={`unit-topics-${index}-${uIdx}`}
+                                label="Topics (comma-separated)"
+                                value={unit.topicsText ?? (Array.isArray(unit.topics) ? unit.topics.join(', ') : '')}
+                                onChange={(event) => updateUnitInRow(index, uIdx, 'topicsText', event.target.value)}
+                                placeholder="e.g. Architecture, Models, Key Concepts"
+                              />
+                              <Input
+                                id={`unit-hours-${index}-${uIdx}`}
+                                label="Hours"
+                                type="number"
+                                min="0"
+                                max="200"
+                                value={unit.hours ?? ''}
+                                onChange={(event) => updateUnitInRow(index, uIdx, 'hours', event.target.value)}
+                                placeholder="8"
+                              />
+                              <Button
+                                type="button"
+                                variant="danger"
+                                className="px-2.5 py-2 text-xs"
+                                onClick={() => removeUnitFromRow(index, uIdx)}
+                              >
+                                Remove
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-400 dark:text-[#68707f]">
+                          No units added yet. Click &ldquo;+ Add Unit&rdquo; to enter unit titles and topics.
+                        </p>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -721,13 +965,42 @@ function SyllabusPage() {
           )}
 
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-            <StatCard label="Total Subjects Planned" value={summary.totalPlans} />
+            <StatCard label={isStudent ? 'My Subjects' : 'Total Subjects Planned'} value={summary.totalPlans} />
             <StatCard label="On Track" value={summary.onTrackCount} />
-            <StatCard label="Behind Schedule" value={summary.behindScheduleCount} />
+            <StatCard label={isStudent ? 'Total Units' : 'Behind Schedule'} value={isStudent ? plans.reduce((sum, p) => sum + (p.units?.length || 0), 0) : summary.behindScheduleCount} />
             <StatCard label="Avg Completion" value={`${summary.averageCompletionPercentage}%`} />
           </div>
 
-          {behindPlans.length > 0 && (
+          {plans.length > 0 && (
+            <Card className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <Input
+                id="syl-search"
+                label="Search syllabus (subject, code, unit, or topic)"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="e.g. Data Structures, Neural Networks, Normalization..."
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  ['all', 'All'],
+                  ['theory', 'Theory (4+/wk)'],
+                  ['practical', 'Practical / Lab (2+/wk)'],
+                ].map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant={typeFilter === value ? 'primary' : 'secondary'}
+                    className="px-3 py-2 text-xs"
+                    onClick={() => setTypeFilter(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {!isStudent && behindPlans.length > 0 && (
             <Card className="border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-bold text-amber-800 dark:text-amber-300">
@@ -758,16 +1031,25 @@ function SyllabusPage() {
             <Card><Loader label="Loading syllabus progress..." /></Card>
           ) : plans.length === 0 ? (
             <EmptyState
-              title="No syllabus lecture plans yet"
+              title="No syllabus plans available yet"
               message={
                 isAdmin
                   ? 'Upload a syllabus or add subject lecture hours in the Upload & Plan tab to begin tracking.'
-                  : 'Syllabus lecture targets for your assigned subjects will appear here once configured by the administrator.'
+                  : isStudent
+                    ? 'Your class syllabus units and lecture plan will appear here once configured by the administrator.'
+                    : 'Syllabus lecture targets and units for your assigned subjects will appear here once configured.'
               }
+            />
+          ) : filteredPlans.length === 0 ? (
+            <EmptyState
+              title="No matching subjects found"
+              message="Try clearing your search or switching the Theory / Practical filter."
             />
           ) : (
             <div className="space-y-4">
-              {plans.map((plan) => (
+              {filteredPlans.map((plan) => {
+                const isPractical = isPracticalOrLabSubject(plan.subject)
+                return (
                 <Card key={plan._id} className="space-y-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
@@ -776,32 +1058,39 @@ function SyllabusPage() {
                           {plan.subject?.name || 'Subject'}
                         </h3>
                         {plan.subject?.code && <Badge color="blue">{plan.subject.code}</Badge>}
-                        <Badge color={plan.behindSchedule ? 'red' : 'green'}>
-                          {plan.behindSchedule ? `Behind by ${plan.shortfallLectures}` : 'On track'}
+                        <Badge color={isPractical ? 'amber' : 'purple'}>
+                          {isPractical ? 'Practical / Lab' : 'Theory'}
                         </Badge>
+                        {!isStudent && (
+                          <Badge color={plan.behindSchedule ? 'red' : 'green'}>
+                            {plan.behindSchedule ? `Behind by ${plan.shortfallLectures}` : 'On track'}
+                          </Badge>
+                        )}
                       </div>
                       <p className="mt-1 text-xs text-slate-500 dark:text-[#8a919e]">
                         {plan.department?.code} · {plan.class ? formatClassLabel(plan.class) : 'Class'} · Teacher: {plan.subject?.teacher?.name || 'Not assigned'} · {plan.semesterStartDate} to {plan.semesterEndDate}
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="primary"
-                        className="px-3 py-1.5 text-xs"
-                        onClick={() => setCompletingPlan(plan)}
-                      >
-                        Log completed lecture
-                      </Button>
-                      {isAdmin && (
+                    {canLogProgress && (
+                      <div className="flex flex-wrap gap-2">
                         <Button
-                          variant="secondary"
+                          variant="primary"
                           className="px-3 py-1.5 text-xs"
-                          onClick={() => openAdjustPlan(plan)}
+                          onClick={() => setCompletingPlan(plan)}
                         >
-                          Adjust targets
+                          Log completed lecture
                         </Button>
-                      )}
-                    </div>
+                        {isAdmin && (
+                          <Button
+                            variant="secondary"
+                            className="px-3 py-1.5 text-xs"
+                            onClick={() => openAdjustPlan(plan)}
+                          >
+                            Adjust targets
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
@@ -862,6 +1151,40 @@ function SyllabusPage() {
                     </div>
                   </div>
 
+                  {plan.units?.length > 0 && (
+                    <div className="border-t border-slate-100 pt-3 dark:border-[#242730]">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-[#8a919e]">
+                        Syllabus Build · Units &amp; Topics ({plan.units.length})
+                      </p>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {plan.units.map((unit, uIdx) => (
+                          <div
+                            key={`${plan._id}-u-${uIdx}`}
+                            className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs dark:border-[#242730] dark:bg-[#101216]"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="font-semibold text-slate-800 dark:text-[#f1f3f6]">
+                                {unit.title}
+                              </p>
+                              {unit.hours > 0 && (
+                                <span className="shrink-0 rounded-md bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 dark:bg-blue-500/20 dark:text-blue-300">
+                                  {unit.hours}h
+                                </span>
+                              )}
+                            </div>
+                            {unit.topics?.length > 0 && (
+                              <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-slate-600 dark:text-[#b5bcc9]">
+                                {unit.topics.map((topic, tIdx) => (
+                                  <li key={`${plan._id}-u-${uIdx}-t-${tIdx}`}>{topic}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {plan.monthlyTargets?.length > 0 && (
                     <div className="border-t border-slate-100 pt-3 dark:border-[#242730]">
                       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-[#8a919e]">
@@ -895,7 +1218,8 @@ function SyllabusPage() {
                     </div>
                   )}
                 </Card>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -926,6 +1250,31 @@ function SyllabusPage() {
               onChange={(event) => setCompleteForm((c) => ({ ...c, date: event.target.value }))}
             />
           </div>
+          {completingPlan?.units?.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-[#242730] dark:bg-[#101216]">
+              <p className="text-xs font-semibold text-slate-700 dark:text-[#d1d6e0]">
+                Pick from syllabus units (optional):
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {completingPlan.units.map((unit, uIdx) => (
+                  <button
+                    key={`${unit.title}-${uIdx}`}
+                    type="button"
+                    onClick={() =>
+                      setCompleteForm((c) => ({
+                        ...c,
+                        unitTitle: unit.title || '',
+                        topicCovered: unit.topics?.length ? unit.topics.join(', ').slice(0, 300) : c.topicCovered,
+                      }))
+                    }
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 transition hover:bg-blue-50 dark:border-blue-500/30 dark:bg-[#15171c] dark:text-blue-300"
+                  >
+                    {unit.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <Input
             id="comp-unit"
             label="Unit / Module (optional)"
@@ -984,7 +1333,7 @@ function SyllabusPage() {
               id="adj-weekly"
               label="Weekly target"
               type="number"
-              min="1"
+              min={isPracticalOrLabSubject(editingPlan?.subject) ? 2 : 4}
               max="30"
               value={editPlanForm.weeklyTarget}
               onChange={(event) => setEditPlanForm((c) => ({ ...c, weeklyTarget: event.target.value }))}

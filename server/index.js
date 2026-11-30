@@ -21,6 +21,8 @@ const notificationRoutes = require('./routes/notificationRoutes')
 const connectDB = require('./config/db')
 const User = require('./models/User')
 const Class = require('./models/Class')
+const Room = require('./models/Room')
+const TimetableConfiguration = require('./models/TimetableConfiguration')
 const { synchronizeAllStudentPlacements } = require('./utils/studentPlacement')
 const { getCurrentAcademicYear } = require('./utils/academicYear')
 const Settings = require('./models/Settings')
@@ -86,6 +88,19 @@ async function startServer() {
       { key: 'university' },
       { $set: { currentAcademicYear } },
     )
+    const ttConfig = await TimetableConfiguration.findOneAndUpdate(
+      { key: 'university' },
+      { $setOnInsert: { key: 'university' } },
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
+    )
+    if (!ttConfig.roomsCapacityMigrated) {
+      const roomUpdate = await Room.updateMany({}, { $set: { capacity: 80 } })
+      ttConfig.roomsCapacityMigrated = true
+      await ttConfig.save()
+      if (roomUpdate.modifiedCount > 0) {
+        console.log(`Updated capacity to 80 for ${roomUpdate.modifiedCount} room(s)`)
+      }
+    }
     app.listen(port, () => {
       console.log(`RBPU Hub server listening on port ${port}`)
     })

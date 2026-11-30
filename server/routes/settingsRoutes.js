@@ -32,6 +32,21 @@ router.put(
       .matches(/^\d{4}-\d{2}-\d{2}$/)
       .withMessage(`${field} must use YYYY-MM-DD format.`),
   ),
+  body('minSemesterLectures')
+    .optional()
+    .isInt({ min: 1, max: 500 })
+    .withMessage('Minimum semester lectures must be between 1 and 500.')
+    .toInt(),
+  body('defaultTheoryWeeklyLectures')
+    .optional()
+    .isInt({ min: 1, max: 12 })
+    .withMessage('Default theory weekly lectures must be between 1 and 12.')
+    .toInt(),
+  body('defaultLabWeeklyLectures')
+    .optional()
+    .isInt({ min: 1, max: 12 })
+    .withMessage('Default lab weekly lectures must be between 1 and 12.')
+    .toInt(),
   body('marksComponents')
     .optional()
     .custom((components) =>

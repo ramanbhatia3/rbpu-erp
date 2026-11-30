@@ -1,15 +1,24 @@
+const {
+  LAB_ROOM_TYPES,
+  doesRoomMatchSubjectType,
+  getRoomAffinityScore,
+  inferRoomTypeForSubject,
+  isSubjectLabOrWorkshop,
+} = require('./roomTypes')
+
 const DEFAULT_WORKING_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
-const LAB_ROOM_TYPES = new Set([
-  'Computer Lab',
-  'Laboratory',
-  'Science Lab',
-  'Practical Lab',
-  'Workshop',
-])
 
 function getId(value) {
   if (!value) return ''
   return String(value._id || value)
+}
+
+function getCourseStem(subject) {
+  return String(subject?.name || '')
+    .toLowerCase()
+    .replace(/\b(lab|laboratory|practical|workshop|theory)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
 }
 
 function timeToMinutes(value) {
@@ -74,53 +83,72 @@ function getBreakIntervals(configuration) {
   return intervals
 }
 
-// Build one day's dynamically calculated periods, skipping any break or lunch intervals.
+// Build one day's dynamically calculated lecture periods, skipping any break intervals.
 function buildDailyPeriodTemplates(configuration) {
   const lectureDuration = Math.max(15, Number(configuration.lectureDuration || 50))
   const startMinutes = timeToMinutes(configuration.startTime || '09:00')
-  const endMinutes = timeToMinutes(configuration.endTime || '16:00')
-  const numberOfPeriods = Math.max(1, Number(configuration.numberOfPeriods || 7))
+  const endMinutes = timeToMinutes(configuration.endTime || '16:30')
+  const numberOfPeriods = Math.max(1, Number(configuration.numberOfPeriods || 8))
+  const slotGap = Math.max(0, Number(configuration.slotGapMinutes ?? 0))
   const breaks = getBreakIntervals(configuration)
 
   const periods = []
-  let cursor = startMinutes
+  let nominalCursor = startMinutes
 
   for (let period = 1; period <= numberOfPeriods; period += 1) {
     // Advance past any break/lunch that overlaps the proposed lecture window.
     let shifted = true
+    let displayStart = nominalCursor === startMinutes ? nominalCursor : nominalCursor + slotGap
+    let slotEnd = nominalCursor + lectureDuration
+
     while (shifted) {
       shifted = false
+      displayStart = nominalCursor === startMinutes ? nominalCursor : nominalCursor + slotGap
+      slotEnd = nominalCursor + lectureDuration
       for (const interval of breaks) {
-        const overlaps = cursor < interval.endMinutes && cursor + lectureDuration > interval.startMinutes
+        const overlaps = displayStart < interval.endMinutes && slotEnd > interval.startMinutes
         if (overlaps) {
-          cursor = Math.max(cursor, interval.endMinutes)
+          nominalCursor = Math.max(nominalCursor, interval.endMinutes)
           shifted = true
         }
       }
     }
 
-    const slotEnd = cursor + lectureDuration
     if (slotEnd > endMinutes) {
       break
     }
 
     periods.push({
       period,
-      startTime: minutesToTime(cursor),
+      startTime: minutesToTime(displayStart),
       endTime: minutesToTime(slotEnd),
-      startMinutes: cursor,
+      startMinutes: displayStart,
       endMinutes: slotEnd,
     })
-    cursor = slotEnd
+    nominalCursor = slotEnd
   }
 
   return periods
 }
 
+function areSlotsContiguous(slots, breakIntervals = [], allowedGap = 0) {
+  for (let k = 0; k < slots.length - 1; k += 1) {
+    const prev = slots[k]
+    const next = slots[k + 1]
+    const diff = next.startMinutes - prev.endMinutes
+    if (diff < 0 || diff > allowedGap) return false
+    const hasBreakBetween = breakIntervals.some(
+      (interval) => interval.startMinutes < next.startMinutes && interval.endMinutes > prev.endMinutes,
+    )
+    if (hasBreakBetween) return false
+  }
+  return true
+}
+
 // Return periods plus break/lunch items in chronological order for a single day.
 function buildDayTimeline(configuration) {
   const startMinutes = timeToMinutes(configuration.startTime || '09:00')
-  const endMinutes = timeToMinutes(configuration.endTime || '16:00')
+  const endMinutes = timeToMinutes(configuration.endTime || '16:30')
   const periods = buildDailyPeriodTemplates(configuration).map((item) => ({
     kind: 'period',
     ...item,
@@ -151,13 +179,7 @@ function buildPeriodSlots(configuration) {
 }
 
 function isLabSubjectEntry(subject) {
-  if (!subject) return false
-  return Boolean(
-    subject.isLab ||
-    subject.type === 'Lab' ||
-    subject.type === 'Practical' ||
-    (subject.roomType && LAB_ROOM_TYPES.has(subject.roomType)),
-  )
+  return isSubjectLabOrWorkshop(subject)
 }
 
 function isRoomAuthorizedForDepartment(room, departmentId) {
@@ -169,25 +191,7 @@ function isRoomAuthorizedForDepartment(room, departmentId) {
   return false
 }
 
-function doesRoomMatchSubjectType(room, subject) {
-  const isLab = isLabSubjectEntry(subject)
-  if (isLab) {
-    if (subject.roomType && subject.roomType !== 'Classroom') {
-      if (room.type === subject.roomType) return true
-      // Allow generic 'Laboratory' and 'Practical Lab' interoperability if specific lab type matches lab family.
-      if (subject.roomType === 'Laboratory' && LAB_ROOM_TYPES.has(room.type)) return true
-      return false
-    }
-    return LAB_ROOM_TYPES.has(room.type)
-  }
-
-  if (subject.roomType && subject.roomType !== 'Classroom') {
-    return room.type === subject.roomType
-  }
-  return room.type === 'Classroom' || room.type === 'Seminar Hall'
-}
-
-// Return rooms eligible for a class + subject sorted with own department and best-fit capacity first.
+// Return rooms eligible for a class + subject sorted with exact room type match, own department, and best-fit capacity first.
 function findEligibleRooms(rooms, classRecord, subject, enrolledCount) {
   const departmentId = getId(classRecord.department)
   const requiredCapacity = Math.max(0, Number(enrolledCount || 0))
@@ -201,6 +205,8 @@ function findEligibleRooms(rooms, classRecord, subject, enrolledCount) {
   })
 
   eligible.sort((a, b) => {
+    const affinityDiff = getRoomAffinityScore(a, subject) - getRoomAffinityScore(b, subject)
+    if (affinityDiff !== 0) return affinityDiff
     const aOwn = getId(a.department) === departmentId ? 0 : 1
     const bOwn = getId(b.department) === departmentId ? 0 : 1
     if (aOwn !== bOwn) return aOwn - bOwn
@@ -308,15 +314,25 @@ function validatePrerequisites({
   configuration,
 }) {
   const dailyTemplates = buildDailyPeriodTemplates(configuration)
+  const breakIntervals = getBreakIntervals(configuration)
+  const slotGap = Math.max(0, Number(configuration.slotGapMinutes ?? 0))
   const workingDays = normalizeWorkingDays(configuration.workingDays)
-  const weeklySlotCapacity = dailyTemplates.length * workingDays.length
+  const maxClassPerDayConfig = Number(configuration.maxDailyPeriodsPerClass ?? 12)
+  const minClassPerDayConfig = Number(configuration.minDailyPeriodsPerClass ?? 0)
+  const effectiveDailyMax = Math.min(dailyTemplates.length, Math.max(1, maxClassPerDayConfig))
+  const effectiveDailyMin = Math.max(0, Math.min(effectiveDailyMax, minClassPerDayConfig))
+  const weeklySlotCapacity = Math.min(
+    dailyTemplates.length * workingDays.length,
+    effectiveDailyMax * workingDays.length,
+  )
   const errors = []
+  const notices = []
   const suggestions = []
 
   if (dailyTemplates.length === 0) {
     errors.push('Current timetable settings leave zero valid periods inside college operating hours.')
     suggestions.push('Adjust start/end time, lecture duration, or break intervals in Admin Settings.')
-    return { errors, suggestions }
+    return { errors, notices, suggestions }
   }
 
   const teacherWeeklyDemand = new Map()
@@ -359,9 +375,7 @@ function validatePrerequisites({
 
       const eligibleRooms = findEligibleRooms(rooms, classRecord, subject, enrolledCount)
       if (eligibleRooms.length === 0) {
-        const neededType = isLabSubjectEntry(subject)
-          ? (subject.roomType && subject.roomType !== 'Classroom' ? subject.roomType : 'Lab')
-          : (subject.roomType || 'Classroom')
+        const neededType = inferRoomTypeForSubject(subject)
         errors.push(
           `${classLabel} · ${subject.name} needs an active ${neededType}${enrolledCount ? ` with capacity >= ${enrolledCount}` : ''}, but none are available.`,
         )
@@ -376,14 +390,7 @@ function validatePrerequisites({
         const blockSize = Math.max(2, Number(subject.consecutivePeriodCount || 2))
         let hasContiguousWindow = false
         for (let i = 0; i <= dailyTemplates.length - blockSize; i += 1) {
-          let contiguous = true
-          for (let k = 0; k < blockSize - 1; k += 1) {
-            if (dailyTemplates[i + k].endMinutes !== dailyTemplates[i + k + 1].startMinutes) {
-              contiguous = false
-              break
-            }
-          }
-          if (contiguous) {
+          if (areSlotsContiguous(dailyTemplates.slice(i, i + blockSize), breakIntervals, slotGap)) {
             hasContiguousWindow = true
             break
           }
@@ -408,9 +415,13 @@ function validatePrerequisites({
 
     if (totalRequiredPeriods > weeklySlotCapacity) {
       errors.push(
-        `${classLabel} requires ${totalRequiredPeriods} weekly periods, but only ${weeklySlotCapacity} slots are available per week.`,
+        `${classLabel} requires ${totalRequiredPeriods} weekly periods, but only ${weeklySlotCapacity} slots are available per week (max ${effectiveDailyMax}/day).`,
       )
       suggestions.push('Increase periods per day, add Saturday as a working day, or reduce subject weekly periods.')
+    } else if (effectiveDailyMin > 0 && totalRequiredPeriods < workingDays.length * effectiveDailyMin) {
+      notices.push(
+        `${classLabel} has ${totalRequiredPeriods} weekly lectures, fewer than the ${workingDays.length * effectiveDailyMin} lectures needed for at least ${effectiveDailyMin} lectures on every working day.`,
+      )
     }
   }
 
@@ -425,7 +436,7 @@ function validatePrerequisites({
     }
   }
 
-  return { errors, suggestions }
+  return { errors, notices, suggestions }
 }
 
 /**
@@ -462,7 +473,14 @@ function generateSchedulesForClasses({
 
   const workingDays = normalizeWorkingDays(configuration.workingDays)
   const dailyTemplates = buildDailyPeriodTemplates(configuration)
+  const breakIntervals = getBreakIntervals(configuration)
+  const firstBreakStart = breakIntervals[0]?.startMinutes ?? timeToMinutes('12:21')
+  const slotGap = Math.max(0, Number(configuration.slotGapMinutes ?? 0))
   const configMaxPerDay = Number(configuration.maxDailyPeriodsPerTeacher || 6)
+  const maxClassPerDayConfig = Number(configuration.maxDailyPeriodsPerClass ?? 12)
+  const minClassPerDayConfig = Number(configuration.minDailyPeriodsPerClass ?? 0)
+  const effectiveDailyMax = Math.min(dailyTemplates.length, Math.max(1, maxClassPerDayConfig))
+  const effectiveDailyMin = Math.max(0, Math.min(effectiveDailyMax, minClassPerDayConfig))
 
   // Track busy slots for classes, teachers, and rooms across pre-existing + new entries.
   const classBusy = new Set()
@@ -472,7 +490,9 @@ function generateSchedulesForClasses({
   const teacherWeekCount = new Map()
   const teacherPeriodsByDay = new Map()
   const subjectDayCount = new Map()
+  const courseDayCount = new Map()
   const classDayCount = new Map()
+  const classDayAfternoonCount = new Map()
 
   for (const entry of existingTimetableEntries) {
     const cId = getId(entry.classId)
@@ -490,14 +510,22 @@ function generateSchedulesForClasses({
       if (!teacherPeriodsByDay.has(pKey)) teacherPeriodsByDay.set(pKey, new Set())
       teacherPeriodsByDay.get(pKey).add(period)
     }
-    if (rId) roomBusy.add(`${rId}:${day}:${period}`)
+    if (rId && entry.entryType !== 'library') {
+      roomBusy.add(`${rId}:${day}:${period}`)
+    }
   }
 
   const allTasks = []
+  const classTotalPeriods = new Map()
+  const classRemainingPeriods = new Map()
   for (const classRecord of classes) {
     const classId = getId(classRecord)
     const classSubjects = subjectsByClass.get(classId) || []
-    allTasks.push(...buildScheduleTasksForClass(classRecord, classSubjects))
+    const classTasks = buildScheduleTasksForClass(classRecord, classSubjects)
+    const totalPeriods = classTasks.reduce((sum, task) => sum + task.blockSize, 0)
+    classTotalPeriods.set(classId, totalPeriods)
+    classRemainingPeriods.set(classId, totalPeriods)
+    allTasks.push(...classTasks)
   }
 
   // Compute valid candidate placements for a task given current state.
@@ -509,6 +537,16 @@ function generateSchedulesForClasses({
     const teacher = teachersById.get(teacherId)
     const enrolledCount = enrolledCountsByClass.get(classId) || 0
     const eligibleRooms = findEligibleRooms(rooms, task.classRecord, subject, enrolledCount)
+    const classTotalWeekly = classTotalPeriods.get(classId) || 0
+    const remainingForClass = classRemainingPeriods.get(classId) || 0
+    const enforceClassMin = effectiveDailyMin > 0 && classTotalWeekly >= workingDays.length * effectiveDailyMin
+    let currentDeficitSum = 0
+    if (enforceClassMin) {
+      for (const dayName of workingDays) {
+        const countOnDay = classDayCount.get(`${classId}:${dayName}`) || 0
+        currentDeficitSum += Math.max(0, effectiveDailyMin - countOnDay)
+      }
+    }
 
     const teacherDayLimit = Math.min(Number(teacher?.maxLecturesPerDay || 6), configMaxPerDay)
     const teacherWeekLimit = Number(teacher?.maxLecturesPerWeek || 20)
@@ -524,20 +562,36 @@ function generateSchedulesForClasses({
       const currentTeacherDayLoad = teacherDayCount.get(`${teacherId}:${day}`) || 0
       if (currentTeacherDayLoad + task.blockSize > teacherDayLimit) continue
 
+      const classTodayLoad = classDayCount.get(`${classId}:${day}`) || 0
+      if (classTodayLoad + task.blockSize > effectiveDailyMax) continue
+
+      // Prevent peak max lectures from occurring on every working day unless weekly demand fills all days.
+      if (
+        workingDays.length > 1 &&
+        classTotalWeekly < workingDays.length * effectiveDailyMax &&
+        classTodayLoad + task.blockSize >= effectiveDailyMax
+      ) {
+        const otherDaysAtPeak = workingDays.filter(
+          (otherDay) => otherDay !== day && (classDayCount.get(`${classId}:${otherDay}`) || 0) >= effectiveDailyMax,
+        ).length
+        if (otherDaysAtPeak + 1 >= workingDays.length) continue
+      }
+
+      if (enforceClassMin) {
+        const dayDeficitBefore = Math.max(0, effectiveDailyMin - classTodayLoad)
+        const dayDeficitAfter = Math.max(0, effectiveDailyMin - (classTodayLoad + task.blockSize))
+        const newDeficitSum = currentDeficitSum - (dayDeficitBefore - dayDeficitAfter)
+        if (newDeficitSum > remainingForClass - task.blockSize) {
+          continue
+        }
+      }
+
       const existingPeriodsSet = teacherPeriodsByDay.get(`${teacherId}:${day}`)
 
       for (let startIdx = 0; startIdx <= dailyTemplates.length - task.blockSize; startIdx += 1) {
         // Ensure all periods in a multi-period block are uninterrupted by breaks/lunch.
-        let contiguous = true
-        for (let k = 0; k < task.blockSize - 1; k += 1) {
-          if (dailyTemplates[startIdx + k].endMinutes !== dailyTemplates[startIdx + k + 1].startMinutes) {
-            contiguous = false
-            break
-          }
-        }
-        if (!contiguous) continue
-
         const slots = dailyTemplates.slice(startIdx, startIdx + task.blockSize)
+        if (!areSlotsContiguous(slots, breakIntervals, slotGap)) continue
         let slotValid = true
         for (const slot of slots) {
           if (classBusy.has(`${classId}:${day}:${slot.period}`)) {
@@ -582,8 +636,36 @@ function generateSchedulesForClasses({
 
         // Score candidate for soft optimization (lower score = better placement).
         const sameSubjectToday = subjectDayCount.get(`${classId}:${subjectId}:${day}`) || 0
-        const classTodayLoad = classDayCount.get(`${classId}:${day}`) || 0
+        const courseStem = getCourseStem(subject)
+        const sameCourseToday = courseStem
+          ? (courseDayCount.get(`${classId}:${courseStem}:${day}`) || 0)
+          : 0
         const isOwnDeptRoom = getId(chosenRoom.department) === getId(task.classRecord.department) ? 0 : 1
+        const underMinBonus = enforceClassMin && classTodayLoad < effectiveDailyMin ? -100 : 0
+        const nearPeakPenalty =
+          workingDays.length > 1 && classTodayLoad + task.blockSize >= effectiveDailyMax
+            ? 40
+            : 0
+
+        const isMorningBlock = slots.every((slot) => slot.endMinutes <= firstBreakStart)
+        const isAfternoonBlock = slots.every((slot) => slot.startMinutes >= firstBreakStart)
+        const afternoonLoad = classDayAfternoonCount.get(`${classId}:${day}`) || 0
+
+        // Schedule Theory lectures in morning slots first and Labs in afternoon sessions after Break.
+        let timeRoleScore = 0
+        if (task.isLabBlock) {
+          timeRoleScore = isAfternoonBlock ? -80 : 60
+        } else if (isMorningBlock) {
+          timeRoleScore = -60
+        } else {
+          timeRoleScore = afternoonLoad > 0 ? -15 : 8
+        }
+
+        // Penalize intermediate gaps before the proposed slot so days pack contiguously from Lecture 1.
+        const emptyBeforeCount = dailyTemplates
+          .slice(0, startIdx)
+          .filter((slot) => !classBusy.has(`${classId}:${day}:${slot.period}`))
+          .length
 
         // Reward teacher's preferred slots so preferences shape the schedule when possible.
         let preferredBonus = 0
@@ -599,20 +681,25 @@ function generateSchedulesForClasses({
           const prevSlot = dailyTemplates[startIdx - 1]
           const nextSlot = dailyTemplates[startIdx + 1]
           if (prevSlot && subjectDayCount.get(`${classId}:${subjectId}:${day}:${prevSlot.period}`)) {
-            adjacentPenalty += 20
+            adjacentPenalty += 30
           }
           if (nextSlot && subjectDayCount.get(`${classId}:${subjectId}:${day}:${nextSlot.period}`)) {
-            adjacentPenalty += 20
+            adjacentPenalty += 30
           }
         }
 
         const score =
-          sameSubjectToday * 100 +
+          sameSubjectToday * 500 +
+          sameCourseToday * 65 +
           adjacentPenalty +
-          classTodayLoad * 5 +
+          nearPeakPenalty +
+          underMinBonus +
+          timeRoleScore +
+          emptyBeforeCount * 25 +
+          classTodayLoad * 2 +
           currentTeacherDayLoad * 3 +
           isOwnDeptRoom * 2 +
-          slots[0].period * 0.1 -
+          slots[0].period * 5 -
           preferredBonus
 
         candidates.push({
@@ -694,9 +781,27 @@ function generateSchedulesForClasses({
       `${classId}:${subjectId}:${candidate.day}`,
       (subjectDayCount.get(`${classId}:${subjectId}:${candidate.day}`) || 0) + delta,
     )
+    const courseStem = getCourseStem(task.subject)
+    if (courseStem) {
+      courseDayCount.set(
+        `${classId}:${courseStem}:${candidate.day}`,
+        (courseDayCount.get(`${classId}:${courseStem}:${candidate.day}`) || 0) + delta,
+      )
+    }
+    const afternoonCount = candidate.slots.filter((slot) => slot.startMinutes >= firstBreakStart).length
+    if (afternoonCount > 0) {
+      classDayAfternoonCount.set(
+        `${classId}:${candidate.day}`,
+        (classDayAfternoonCount.get(`${classId}:${candidate.day}`) || 0) + delta * afternoonCount,
+      )
+    }
     classDayCount.set(
       `${classId}:${candidate.day}`,
       (classDayCount.get(`${classId}:${candidate.day}`) || 0) + delta * task.blockSize,
+    )
+    classRemainingPeriods.set(
+      classId,
+      (classRemainingPeriods.get(classId) || 0) - delta * task.blockSize,
     )
   }
 
@@ -763,6 +868,8 @@ function generateSchedulesForClasses({
 
     for (const slot of candidate.slots) {
       entries.push({
+        entryType: task.isLabBlock ? 'lab' : 'lecture',
+        label: '',
         classId: task.classRecord._id,
         subjectId: task.subject._id,
         teacherId: task.subject.teacher?._id || task.subject.teacher,
@@ -780,9 +887,59 @@ function generateSchedulesForClasses({
     }
   }
 
+  // Fill internal mid-day gaps (between Lecture 1 and each day's last scheduled lecture) with LIBRARY
+  // so no dead Free periods remain in the middle of the day while light days keep open afternoons.
+  if (configuration.autoFillLibraryGaps) {
+    for (const classRecord of classes) {
+      const classId = getId(classRecord)
+      const deptId = getId(classRecord.department)
+      const libraryRooms = rooms.filter((room) => room.isAvailable && room.type === 'Library')
+      const libraryRoom =
+        libraryRooms.find((room) => getId(room.department) === deptId) ||
+        libraryRooms.find((room) => isRoomAuthorizedForDepartment(room, deptId)) ||
+        libraryRooms[0] ||
+        null
+
+      for (const day of workingDays) {
+        const dayEntries = entries.filter(
+          (item) => getId(item.classId) === classId && item.day === day,
+        )
+        if (dayEntries.length === 0) continue
+
+        const occupiedPeriods = new Set(dayEntries.map((item) => Number(item.period)))
+        const lastPeriod = Math.max(...occupiedPeriods)
+
+        for (const slot of dailyTemplates) {
+          if (slot.period >= lastPeriod) break
+          if (occupiedPeriods.has(slot.period)) continue
+          if (classBusy.has(`${classId}:${day}:${slot.period}`)) continue
+
+          entries.push({
+            entryType: 'library',
+            label: 'LIBRARY',
+            classId: classRecord._id,
+            subjectId: null,
+            teacherId: null,
+            roomId: libraryRoom?._id || null,
+            academicSession,
+            day,
+            period: slot.period,
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+            status: 'draft',
+            requiresRevalidation: false,
+            isLabBlock: false,
+            blockId: '',
+          })
+        }
+      }
+    }
+  }
+
   return {
     success: true,
     errors: [],
+    notices: prerequisiteCheck.notices || [],
     suggestions: [],
     entries,
   }
@@ -840,12 +997,31 @@ function validateManualSlotChange({
     if (getId(other.classId) === classId) {
       errors.push(`This class already has another lecture scheduled on ${targetDay} Period ${targetPeriod}.`)
     }
-    if (getId(other.teacherId) === String(targetTeacherId)) {
+    if (other.teacherId && targetTeacherId && getId(other.teacherId) === String(targetTeacherId)) {
       errors.push(`The selected teacher is already teaching another class on ${targetDay} Period ${targetPeriod}.`)
     }
-    if (targetRoom && getId(other.roomId) === getId(targetRoom)) {
+    if (
+      other.entryType !== 'library' &&
+      targetRoom &&
+      other.roomId &&
+      getId(other.roomId) === getId(targetRoom)
+    ) {
       errors.push(`${targetRoom.name} is already occupied on ${targetDay} Period ${targetPeriod}.`)
     }
+  }
+
+  const maxClassPerDayConfig = Number(configuration.maxDailyPeriodsPerClass ?? 12)
+  const effectiveClassDailyMax = Math.min(dailyTemplates.length, Math.max(1, maxClassPerDayConfig))
+  const classDayLoad = allEntries.filter(
+    (other) =>
+      (!entryId || getId(other) !== entryId) &&
+      getId(other.classId) === classId &&
+      other.day === targetDay,
+  ).length
+  if (classDayLoad + 1 > effectiveClassDailyMax) {
+    errors.push(
+      `Assigning ${targetDay} Period ${targetPeriod} exceeds the class daily maximum of ${effectiveClassDailyMax} lectures.`,
+    )
   }
 
   if (targetTeacher) {
@@ -924,7 +1100,38 @@ function validateScheduleEntries({
   const errors = []
   const brokenEntries = []
 
+  const dailyTemplates = buildDailyPeriodTemplates(configuration)
+  const workingDays = normalizeWorkingDays(configuration.workingDays)
+
   for (const entry of indexedEntries) {
+    if (entry.entryType === 'library') {
+      if (!workingDays.includes(entry.day)) {
+        const msg = `${entry.day} is not configured as a working day.`
+        errors.push(msg)
+        brokenEntries.push({ day: entry.day, period: entry.period, reason: msg })
+        continue
+      }
+      if (!dailyTemplates.some((slot) => slot.period === Number(entry.period))) {
+        const msg = `Period ${entry.period} does not fit within college operating hours and breaks.`
+        errors.push(msg)
+        brokenEntries.push({ day: entry.day, period: entry.period, reason: msg })
+        continue
+      }
+      const clash = simulatedAllEntries.some(
+        (other) =>
+          getId(other) !== getId(entry) &&
+          getId(other.classId) === getId(classRecord) &&
+          other.day === entry.day &&
+          Number(other.period) === Number(entry.period),
+      )
+      if (clash) {
+        const msg = `This class already has another lecture scheduled on ${entry.day} Period ${entry.period}.`
+        errors.push(msg)
+        brokenEntries.push({ day: entry.day, period: entry.period, reason: msg })
+      }
+      continue
+    }
+
     const subject = subjectsById.get(getId(entry.subjectId))
     const room = roomsById.get(getId(entry.roomId))
     const teacher = teachersById ? teachersById.get(getId(entry.teacherId)) : null
@@ -977,18 +1184,20 @@ function validateScheduleEntries({
 const WEEKDAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 function normalizeDiffEntry(entry) {
+  const isLib = entry.entryType === 'library'
   return {
     day: entry.day,
     period: Number(entry.period),
     startTime: entry.startTime || '',
     endTime: entry.endTime || '',
+    entryType: entry.entryType || (entry.isLabBlock ? 'lab' : 'lecture'),
     subjectId: getId(entry.subjectId),
-    subjectName: entry.subjectName || entry.subjectId?.name || '',
-    subjectCode: entry.subjectCode || entry.subjectId?.code || '',
+    subjectName: isLib ? (entry.label || 'LIBRARY') : (entry.subjectName || entry.subjectId?.name || ''),
+    subjectCode: isLib ? 'LIB' : (entry.subjectCode || entry.subjectId?.code || ''),
     teacherId: getId(entry.teacherId),
-    teacherName: entry.teacherName || entry.teacherId?.name || '',
+    teacherName: isLib ? '' : (entry.teacherName || entry.teacherId?.name || ''),
     roomId: getId(entry.roomId),
-    roomName: entry.roomName || entry.roomId?.name || '',
+    roomName: entry.roomName || entry.roomId?.name || (isLib ? 'Library' : ''),
     roomType: entry.roomType || entry.roomId?.type || '',
     isLabBlock: Boolean(entry.isLabBlock),
   }
