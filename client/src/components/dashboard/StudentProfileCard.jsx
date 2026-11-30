@@ -24,7 +24,6 @@ const profileFields = [
 ]
 
 const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-const emptyProfile = Object.fromEntries(profileFields.map(({ key }) => [key, '']))
 const profileGroups = [
   { title: 'Personal', fields: profileFields.slice(0, 3) },
   { title: 'Family', fields: profileFields.slice(3, 7) },
@@ -41,9 +40,48 @@ function dateValue(value) {
   return value ? String(value).slice(0, 10) : ''
 }
 
+function getLocalToday() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+function buildProfileForm(studentProfile) {
+  const source = studentProfile || {}
+  return Object.fromEntries(
+    profileFields.map(({ key }) => {
+      if (key === 'dateOfBirth') return [key, dateValue(source.dateOfBirth)]
+      const raw = source[key]
+      return [key, raw === undefined || raw === null ? '' : String(raw)]
+    }),
+  )
+}
+
+function buildProfilePayload(draft) {
+  return Object.fromEntries(
+    profileFields.map(({ key }) => {
+      const value = draft[key]
+      return [key, typeof value === 'string' ? value.trim() : (value ?? '')]
+    }),
+  )
+}
+
+function extractErrorMessages(error) {
+  const apiErrors = error.response?.data?.errors
+  if (Array.isArray(apiErrors) && apiErrors.length > 0) {
+    const messages = [...new Set(apiErrors.map((item) => item?.msg).filter(Boolean))]
+    if (messages.length > 0) return messages
+  }
+  return [error.response?.data?.message || 'Unable to save your student details.']
+}
+
 function displayProfileValue(key, value) {
   if (key === 'dateOfBirth') {
-    return new Date(`${dateValue(value)}T12:00:00`).toLocaleDateString()
+    const datePart = dateValue(value)
+    if (!datePart) return '—'
+    const parsed = new Date(`${datePart}T12:00:00`)
+    return Number.isNaN(parsed.getTime()) ? datePart : parsed.toLocaleDateString()
   }
   if (key.endsWith('Percentage')) return `${value}%`
   return String(value)
@@ -51,54 +89,65 @@ function displayProfileValue(key, value) {
 
 function StudentProfileCard() {
   const { user, updateStudentProfile } = useAuth()
-  const [profile, setProfile] = useState({
-    ...emptyProfile,
-    ...user.studentProfile,
-    dateOfBirth: dateValue(user.studentProfile?.dateOfBirth),
-  })
+  const savedProfile = useMemo(
+    () => buildProfileForm(user.studentProfile),
+    [user.studentProfile],
+  )
+  const [draft, setDraft] = useState(() => buildProfileForm(user.studentProfile))
   const [isOpen, setIsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [formError, setFormError] = useState('')
+  const [formErrors, setFormErrors] = useState([])
 
   const completedCount = useMemo(
-    () => profileFields.filter(({ key }) => isFilled(profile[key])).length,
-    [profile],
+    () => profileFields.filter(({ key }) => isFilled(savedProfile[key])).length,
+    [savedProfile],
   )
   const completion = Math.round((completedCount / profileFields.length) * 100)
   const missingFields = profileFields
-    .filter(({ key }) => !isFilled(profile[key]))
+    .filter(({ key }) => !isFilled(savedProfile[key]))
     .slice(0, 3)
     .map(({ label }) => label.toLowerCase())
 
+  function openModal() {
+    setDraft(savedProfile)
+    setFormErrors([])
+    setIsOpen(true)
+  }
+
+  function closeModal() {
+    if (saving) return
+    setIsOpen(false)
+    setFormErrors([])
+  }
+
   function updateField(key, value) {
-    setProfile((current) => ({ ...current, [key]: value }))
+    setDraft((current) => ({ ...current, [key]: value }))
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
     setSaving(true)
-    setFormError('')
+    setFormErrors([])
 
     try {
-      const savedUser = await updateStudentProfile(profile)
-      setProfile({
-        ...emptyProfile,
-        ...savedUser.studentProfile,
-        dateOfBirth: dateValue(savedUser.studentProfile?.dateOfBirth),
-      })
+      const payload = buildProfilePayload(draft)
+      const savedUser = await updateStudentProfile(payload)
+      setDraft(buildProfileForm(savedUser.studentProfile))
       setIsOpen(false)
       toast.success('Your student details have been saved.')
     } catch (error) {
-      const message = error.response?.data?.message || 'Unable to save your student details.'
-      setFormError(message)
-      toast.error(message)
+      const messages = extractErrorMessages(error)
+      setFormErrors(messages)
+      toast.error(messages[0])
     } finally {
       setSaving(false)
     }
   }
 
+  const maxDob = getLocalToday()
+
   function renderField(field) {
-    const value = profile[field.key] ?? ''
+    const value = draft[field.key] ?? ''
     const controlClassName =
       'mt-1.5 min-h-[2.625rem] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-base text-slate-800 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100 sm:py-2.5 sm:text-sm dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6]'
 
@@ -136,7 +185,7 @@ function StudentProfileCard() {
           <input
             className={controlClassName}
             id={`student-profile-${field.key}`}
-            max={field.max}
+            max={field.key === 'dateOfBirth' ? maxDob : field.max}
             maxLength={field.maxLength}
             min={field.min}
             step={field.type === 'number' ? 'any' : undefined}
@@ -182,7 +231,7 @@ function StudentProfileCard() {
                 Next: {missingFields.join(', ')}
               </p>
             )}
-            <Button className="mt-4 w-full sm:w-auto lg:w-full" onClick={() => setIsOpen(true)} variant="secondary">
+            <Button className="mt-4 w-full sm:w-auto lg:w-full" onClick={openModal} variant="secondary">
               {completion === 100 ? 'Update details' : 'Complete profile'}
             </Button>
           </div>
@@ -197,7 +246,7 @@ function StudentProfileCard() {
               </p>
             </div>
             {profileGroups.map(({ title, fields }) => {
-              const filledFields = fields.filter(({ key }) => isFilled(profile[key]))
+              const filledFields = fields.filter(({ key }) => isFilled(savedProfile[key]))
               if (!filledFields.length) return null
 
               return (
@@ -208,7 +257,7 @@ function StudentProfileCard() {
                       <div className="rounded-xl bg-slate-50 p-3 dark:border dark:border-[#20232a] dark:bg-[#101216]" key={key}>
                         <dt className="text-xs font-medium text-slate-500 dark:text-[#8a919e]">{label}</dt>
                         <dd className="mt-1 break-words text-sm font-semibold text-slate-900 dark:text-[#f1f3f6]">
-                          {displayProfileValue(key, profile[key])}
+                          {displayProfileValue(key, savedProfile[key])}
                         </dd>
                       </div>
                     ))}
@@ -223,7 +272,7 @@ function StudentProfileCard() {
       <Modal
         className="max-w-2xl"
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={closeModal}
         title="Student details"
       >
         <p className="mb-5 text-sm text-slate-500 dark:text-[#8a919e]">
@@ -242,13 +291,24 @@ function StudentProfileCard() {
               {profileFields.slice(9).map(renderField)}
             </div>
           </div>
-          {formError && (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-              {formError}
-            </p>
+          {formErrors.length > 0 && (
+            <div
+              className="rounded-lg border border-red-100 bg-red-50 px-3.5 py-2.5 text-sm text-red-700 dark:border-rose-900/40 dark:bg-rose-950/20 dark:text-rose-300"
+              role="alert"
+            >
+              {formErrors.length === 1 ? (
+                <p>{formErrors[0]}</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-4">
+                  {formErrors.map((msg) => (
+                    <li key={msg}>{msg}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
           <div className="flex justify-end gap-3">
-            <Button disabled={saving} onClick={() => setIsOpen(false)} variant="secondary">
+            <Button disabled={saving} onClick={closeModal} variant="secondary">
               Cancel
             </Button>
             <Button disabled={saving} type="submit">

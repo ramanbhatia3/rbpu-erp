@@ -84,6 +84,7 @@ async function updateStudentProfile(req, res, next) {
     }
 
     const fields = [
+      'gender',
       'mobileNumber',
       'dateOfBirth',
       'currentAddress',
@@ -105,7 +106,11 @@ async function updateStudentProfile(req, res, next) {
     fields.forEach((field) => {
       if (Object.hasOwn(req.body.studentProfile, field)) {
         const value = req.body.studentProfile[field]
-        studentProfile[field] = value === '' || value === null ? undefined : value
+        if (field === 'gender') {
+          studentProfile[field] = value ? String(value) : ''
+        } else {
+          studentProfile[field] = value === '' || value === null ? undefined : value
+        }
       }
     })
 
