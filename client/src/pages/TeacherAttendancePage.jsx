@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import useSocketEvent from '../hooks/useSocketEvent'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
@@ -61,6 +62,12 @@ function TeacherAttendancePage() {
   const [editingAttendance, setEditingAttendance] = useState(null)
   const [editRecords, setEditRecords] = useState([])
   const [savingEdit, setSavingEdit] = useState(false)
+
+  useSocketEvent('attendance:updated', (payload) => {
+    if (!payload?.classId || payload.classId === historyClassId) {
+      setHistoryReloadKey((k) => k + 1)
+    }
+  })
 
   useEffect(() => {
     let active = true

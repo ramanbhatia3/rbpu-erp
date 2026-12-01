@@ -9,6 +9,7 @@ const {
 } = require('../utils/calculations')
 const { getComponentsForSubject } = require('../utils/markingScheme')
 const { isStudentEligibleForClass } = require('../utils/marksEligibility')
+const { emitToRooms } = require('../socket')
 
 function getId(value) {
   return String(value?._id || value)
@@ -117,6 +118,20 @@ async function createMarks(req, res, next) {
       { path: 'enteredBy', select: 'name' },
     ])
 
+    emitToRooms(
+      [
+        'role:superadmin',
+        `user:${getId(mark.enteredBy)}`,
+        `user:${getId(mark.student)}`,
+      ],
+      'marks:updated',
+      {
+        action: 'created',
+        classId: getId(mark.class),
+        subjectId: getId(mark.subject),
+      },
+    )
+
     return res.status(201).json({
       mark: formatMark(mark, settings),
     })
@@ -171,6 +186,20 @@ async function updateMarks(req, res, next) {
       { path: 'class', select: 'name semester academicYear' },
       { path: 'enteredBy', select: 'name' },
     ])
+
+    emitToRooms(
+      [
+        'role:superadmin',
+        `user:${getId(mark.enteredBy)}`,
+        `user:${getId(mark.student)}`,
+      ],
+      'marks:updated',
+      {
+        action: 'updated',
+        classId: getId(mark.class),
+        subjectId: getId(mark.subject),
+      },
+    )
 
     return res.json({
       mark: formatMark(mark, settings),

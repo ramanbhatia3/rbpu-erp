@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import useSocketEvent from '../hooks/useSocketEvent'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
 import EmptyState from '../components/ui/EmptyState'
@@ -229,6 +230,17 @@ function TeacherMarksPage({ isAdmin = false }) {
       active = false
     }
   }, [classId, selectedSubjectId, marksRequestKey, isLab])
+
+  useSocketEvent('marks:updated', (payload) => {
+    if (
+      !savingAll &&
+      !savingStudentId &&
+      payload?.classId === classId &&
+      payload?.subjectId === selectedSubjectId
+    ) {
+      setReloadKey((k) => k + 1)
+    }
+  })
 
   const students = useMemo(
     () => (rosterResult.classId === classId ? rosterResult.students : []),

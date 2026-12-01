@@ -11,6 +11,7 @@ import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import StatCard from '../components/ui/StatCard'
 import useAuth from '../context/useAuth'
+import useSocketEvent from '../hooks/useSocketEvent'
 import { formatClassLabel } from '../utils/classDisplay'
 
 function getErrorMessage(error, fallback) {
@@ -248,6 +249,10 @@ function SyllabusPage() {
       active = false
     }
   }, [isAdmin, progressDepartment, progressClassId, progressReloadKey])
+
+  useSocketEvent('syllabus:updated', () => {
+    setProgressReloadKey((k) => k + 1)
+  })
 
   async function recalculateRow(index, requiredHoursValue) {
     if (!selectedClassId) return

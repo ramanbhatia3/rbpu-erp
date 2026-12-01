@@ -9,6 +9,7 @@ import EmptyState from '../components/ui/EmptyState'
 import Loader from '../components/ui/Loader'
 import Table from '../components/ui/Table'
 import useAuth from '../context/useAuth'
+import useSocketEvent from '../hooks/useSocketEvent'
 import { formatClassLabel } from '../utils/classDisplay'
 
 const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -23,6 +24,7 @@ function StudentTimetablePage() {
   const [classData, setClassData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(Boolean(classId))
+  const [reloadKey, setReloadKey] = useState(0)
   const [selectedDay, setSelectedDay] = useState(() => {
     const todayName = new Date().toLocaleDateString('en-US', { weekday: 'long' })
     return defaultDays.slice(0, 6).includes(todayName) ? todayName : 'Monday'
@@ -53,7 +55,14 @@ function StudentTimetablePage() {
     return () => {
       active = false
     }
-  }, [classId])
+  }, [classId, reloadKey])
+
+  useSocketEvent('timetable:updated', (payload) => {
+    if (!classId) return
+    if (!payload?.classId || payload.classId === String(classId)) {
+      setReloadKey((k) => k + 1)
+    }
+  })
 
   if (loading) {
     return <Card><Loader label="Loading your timetable..." /></Card>

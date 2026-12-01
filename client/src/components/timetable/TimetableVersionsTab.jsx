@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import useSocketEvent from '../../hooks/useSocketEvent'
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 import Card from '../ui/Card'
@@ -71,6 +72,12 @@ function TimetableVersionsTab({ classId, classLabel, onRestored }) {
       active = false
     }
   }, [classId, reloadKey])
+
+  useSocketEvent('timetable:updated', (payload) => {
+    if (classId && (!payload?.classId || payload.classId === classId)) {
+      setReloadKey((k) => k + 1)
+    }
+  })
 
   async function handleCompare() {
     if (!classId || !fromId || !toId) {

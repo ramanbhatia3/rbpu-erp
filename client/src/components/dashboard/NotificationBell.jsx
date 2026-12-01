@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import useSocket from '../../context/useSocket'
+import useSocketEvent from '../../hooks/useSocketEvent'
 import api from '../../services/api'
 import Badge from '../ui/Badge'
 
@@ -31,6 +33,7 @@ function NotificationBell() {
   const [markingAll, setMarkingAll] = useState(false)
   const containerRef = useRef(null)
   const navigate = useNavigate()
+  const { connected, connectCount } = useSocket()
 
   async function refreshNotifications() {
     try {
@@ -56,12 +59,53 @@ function NotificationBell() {
     }
 
     loadInitial()
-    const timer = setInterval(loadInitial, 60000)
+    // Slow backup interval when live WebSocket is active; faster retry if offline.
+    const timer = setInterval(loadInitial, connected ? 300000 : 60000)
     return () => {
       active = false
       clearInterval(timer)
     }
-  }, [])
+  }, [connected, connectCount])
+
+  useSocketEvent('notification:new', (payload) => {
+    const incoming = payload?.notification
+    if (!incoming?._id) return
+
+    setNotifications((cur) => {
+      if (cur.some((item) => item._id === incoming._id)) return cur
+      return [incoming, ...cur].slice(0, 50)
+    })
+    if (!incoming.isRead) {
+      setUnreadCount((count) => count + 1)
+    }
+    toast(incoming.title || 'New university update', {
+      id: `notif-${incoming._id}`,
+      duration: 4200,
+    })
+  })
+
+  useSocketEvent('notification:read', (payload) => {
+    const targetId = payload?.notificationId
+    if (!targetId) return
+
+    setNotifications((cur) => {
+      let wasUnread = false
+      const updated = cur.map((row) => {
+        if (row._id !== targetId) return row
+        if (!row.isRead) wasUnread = true
+        return { ...row, isRead: true }
+      })
+      if (wasUnread) {
+        setUnreadCount((count) => Math.max(0, count - 1))
+      }
+      return updated
+    })
+  })
+
+  useSocketEvent('notification:read-all', () => {
+    setNotifications((cur) => cur.map((row) => ({ ...row, isRead: true })))
+    setUnreadCount(0)
+  })
 
   useEffect(() => {
     function handleOutsideClick(event) {
@@ -154,7 +198,23 @@ function NotificationBell() {
         <div className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 dark:border-[#242730] dark:bg-[#13151a]">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-[#242730]">
             <div>
-              <p className="text-sm font-bold text-slate-900 dark:text-[#f1f3f6]">Notifications</p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-[#f1f3f6]">Notifications</p>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                    connected
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-500 dark:bg-[#1f2229] dark:text-[#8a919e]'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      connected ? 'bg-emerald-500' : 'bg-slate-400'
+                    }`}
+                  />
+                  {connected ? 'Live' : 'Sync'}
+                </span>
+              </div>
               <p className="text-[11px] text-slate-500 dark:text-[#8a919e]">
                 {unreadCount} unread update{unreadCount === 1 ? '' : 's'}
               </p>

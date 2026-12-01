@@ -3,6 +3,7 @@ const Class = require('../models/Class')
 const Subject = require('../models/Subject')
 const User = require('../models/User')
 const Settings = require('../models/Settings')
+const { emitToRooms } = require('../socket')
 
 function getId(value) {
   return String(value?._id || value)
@@ -76,6 +77,20 @@ async function createAttendance(req, res, next) {
       { path: 'records.student', select: 'name rollNo' },
     ])
 
+    emitToRooms(
+      [
+        'role:superadmin',
+        `teacher-class:${getId(attendance.class)}`,
+        ...records.map((record) => `user:${getId(record.student)}`),
+      ],
+      'attendance:updated',
+      {
+        action: 'created',
+        classId: getId(attendance.class),
+        subjectId: getId(attendance.subject),
+      },
+    )
+
     return res.status(201).json({ attendance })
   } catch (error) {
     if (error.code === 11000) {
@@ -121,6 +136,20 @@ async function updateAttendance(req, res, next) {
       { path: 'editedBy', select: 'name' },
       { path: 'records.student', select: 'name rollNo' },
     ])
+
+    emitToRooms(
+      [
+        'role:superadmin',
+        `teacher-class:${getId(attendance.class)}`,
+        ...attendance.records.map((record) => `user:${getId(record.student)}`),
+      ],
+      'attendance:updated',
+      {
+        action: 'updated',
+        classId: getId(attendance.class),
+        subjectId: getId(attendance.subject),
+      },
+    )
 
     return res.json({ attendance })
   } catch (error) {

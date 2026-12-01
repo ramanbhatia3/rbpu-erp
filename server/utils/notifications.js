@@ -1,5 +1,6 @@
 const Notification = require('../models/Notification')
 const User = require('../models/User')
+const { emitToUser } = require('../socket')
 
 function dedupeObjectIds(ids) {
   const seen = new Set()
@@ -34,7 +35,12 @@ async function createNotificationsForUsers({
   }))
 
   try {
-    return await Notification.insertMany(docs, { ordered: false })
+    const inserted = await Notification.insertMany(docs, { ordered: false })
+    for (const item of inserted) {
+      const payload = item.toObject ? item.toObject() : item
+      emitToUser(item.recipient, 'notification:new', { notification: payload })
+    }
+    return inserted
   } catch (error) {
     console.error('Failed to persist user notifications:', error.message)
     return []

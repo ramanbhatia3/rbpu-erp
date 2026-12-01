@@ -13,6 +13,7 @@ const {
   getActiveStudentIdsForClass,
   getActiveSuperadminIds,
 } = require('../utils/notifications')
+const { emitTimetableUpdate, emitToRole } = require('../socket')
 const {
   buildDayTimeline,
   buildPeriodSlots,
@@ -232,6 +233,11 @@ async function updateConfiguration(req, res, next) {
       ])
     }
 
+    emitTimetableUpdate({
+      action: 'config_updated',
+      teacherIds: affectedTeachers,
+    })
+
     return res.json({
       configuration,
       previewSlots: buildPeriodSlots(configuration),
@@ -328,6 +334,8 @@ async function createRoom(req, res, next) {
       { path: 'sharedDepartments', select: 'name code' },
     ])
 
+    emitToRole('superadmin', 'room:updated', { action: 'created', roomId: getId(room._id) })
+
     return res.status(201).json({ room })
   } catch (error) {
     if (error.code === 11000) {
@@ -416,6 +424,11 @@ async function updateRoom(req, res, next) {
       }
     }
 
+    emitToRole('superadmin', 'room:updated', { action: 'updated', roomId: getId(room._id) })
+    if (affectsScheduling) {
+      emitTimetableUpdate({ action: 'room_updated' })
+    }
+
     return res.json({ room })
   } catch (error) {
     if (error.code === 11000) {
@@ -445,6 +458,8 @@ async function deleteRoom(req, res, next) {
     if (!deleted) {
       return res.status(404).json({ message: 'Room not found.' })
     }
+
+    emitToRole('superadmin', 'room:updated', { action: 'deleted', roomId: getId(deleted._id) })
 
     return res.status(204).send()
   } catch (error) {
@@ -720,6 +735,18 @@ async function generateClassTimetable(req, res, next) {
       ? populatedSchedule.filter((item) => getId(item.classId) === String(classId))
       : populatedSchedule
 
+    for (const tc of targetClasses) {
+      const classTeacherIds = createdEntries
+        .filter((item) => getId(item.classId) === getId(tc._id) && item.teacherId)
+        .map((item) => getId(item.teacherId))
+      emitTimetableUpdate({
+        action: 'generated',
+        classId: getId(tc._id),
+        status: 'draft',
+        teacherIds: classTeacherIds,
+      })
+    }
+
     return res.status(201).json({
       class: targetClasses[0],
       classesScheduled: targetClasses.length,
@@ -813,6 +840,13 @@ async function updateTimetableEntry(req, res, next) {
         { path: 'roomId', select: 'name type capacity' },
       ])
 
+      emitTimetableUpdate({
+        action: 'manual_edit',
+        classId: entry.classId,
+        status: entry.status,
+        teacherIds: [prevTeacherId],
+      })
+
       return res.json({ entry })
     }
 
@@ -901,6 +935,13 @@ async function updateTimetableEntry(req, res, next) {
         linkPath: '/dashboard/student/timetable',
       })
     }
+
+    emitTimetableUpdate({
+      action: 'manual_edit',
+      classId: entry.classId,
+      status: entry.status,
+      teacherIds: teacherTargets,
+    })
 
     return res.json({ entry })
   } catch (error) {
@@ -1007,6 +1048,14 @@ async function updateClassTimetableStatus(req, res, next) {
         linkPath: '/dashboard/teacher/timetable',
       })
     }
+
+    emitTimetableUpdate({
+      action: nextStatus,
+      classId: req.params.classId,
+      status: nextStatus,
+      teacherIds,
+      includeStudents: true,
+    })
 
     return res.json({
       message: nextStatus === 'published'
@@ -1241,6 +1290,13 @@ async function revalidateTimetables(req, res, next) {
       )
     }
 
+    for (const passedClassId of passedClassIds) {
+      emitTimetableUpdate({
+        action: 'revalidated',
+        classId: getId(passedClassId),
+      })
+    }
+
     if (failures.length > 0) {
       return res.status(409).json({
         valid: false,
@@ -1454,6 +1510,13 @@ async function restoreClassVersion(req, res, next) {
       message: `${classRecord.name} Sem ${classRecord.semester}${classRecord.section ? `-${classRecord.section}` : ''} was restored to Version ${targetVersion.versionNumber} (draft).`,
       category: 'timetable',
       linkPath: '/dashboard/teacher/timetable',
+    })
+
+    emitTimetableUpdate({
+      action: 'restored',
+      classId,
+      status: 'draft',
+      teacherIds: restoredDocs.map((item) => item.teacherId),
     })
 
     return res.json({

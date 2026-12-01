@@ -1,8 +1,10 @@
 const path = require('path')
 require('dotenv').config({ path: path.resolve(__dirname, '.env') })
 
+const http = require('http')
 const express = require('express')
 const cors = require('cors')
+const { getAllowedOrigins, initSocket } = require('./socket')
 const healthRoutes = require('./routes/healthRoutes')
 const authRoutes = require('./routes/authRoutes')
 const departmentRoutes = require('./routes/departmentRoutes')
@@ -28,9 +30,10 @@ const { getCurrentAcademicYear } = require('./utils/academicYear')
 const Settings = require('./models/Settings')
 
 const app = express()
+const httpServer = http.createServer(app)
 const port = process.env.PORT || 5000
 
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }))
+app.use(cors({ origin: getAllowedOrigins(), credentials: true }))
 app.use(express.json())
 app.use('/api/health', healthRoutes)
 app.use('/api/auth', authRoutes)
@@ -101,7 +104,8 @@ async function startServer() {
         console.log(`Updated capacity to 80 for ${roomUpdate.modifiedCount} room(s)`)
       }
     }
-    app.listen(port, () => {
+    initSocket(httpServer)
+    httpServer.listen(port, () => {
       console.log(`RBPU Hub server listening on port ${port}`)
     })
     synchronizeAllStudentPlacements().catch((error) => {

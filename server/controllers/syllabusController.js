@@ -8,6 +8,7 @@ const Syllabus = require('../models/Syllabus')
 const Timetable = require('../models/Timetable')
 const TimetableConfiguration = require('../models/TimetableConfiguration')
 const { createNotificationsForUsers } = require('../utils/notifications')
+const { emitToRooms } = require('../socket')
 const { getCurrentAcademicYear } = require('../utils/academicYear')
 const {
   calculateSemesterLecturePlan,
@@ -365,6 +366,16 @@ async function approveSyllabusPlan(req, res, next) {
       metadata: { classId, syllabusId: syllabus._id },
     })
 
+    emitToRooms(
+      [
+        'role:superadmin',
+        `class:${getId(classId)}`,
+        ...teacherIds.map((id) => `user:${getId(id)}`),
+      ],
+      'syllabus:updated',
+      { action: 'approved', classId: getId(classId), syllabusId: getId(syllabus._id) },
+    )
+
     return res.status(201).json({
       message: 'Syllabus approved and lecture targets saved.',
       syllabus,
@@ -631,6 +642,16 @@ async function updateLecturePlan(req, res, next) {
       })
     }
 
+    emitToRooms(
+      [
+        'role:superadmin',
+        `class:${getId(plan.class)}`,
+        ...(planSubject?.teacher ? [`user:${getId(planSubject.teacher)}`] : []),
+      ],
+      'syllabus:updated',
+      { action: 'plan_updated', classId: getId(plan.class), planId: getId(plan._id) },
+    )
+
     return res.json({ message: 'Lecture plan updated.', plan })
   } catch (error) {
     return res.status(400).json({ message: error.message })
@@ -674,6 +695,21 @@ async function logCompletedLecture(req, res, next) {
     plan.completionLogs.unshift(logEntry)
     plan.completedLectures = Number(plan.completedLectures || 0) + count
     await plan.save()
+
+    emitToRooms(
+      [
+        'role:superadmin',
+        `class:${getId(plan.class)}`,
+        ...(subject.teacher ? [`user:${getId(subject.teacher)}`] : []),
+      ],
+      'syllabus:updated',
+      {
+        action: 'lecture_logged',
+        classId: getId(plan.class),
+        planId: getId(plan._id),
+        completedLectures: plan.completedLectures,
+      },
+    )
 
     return res.status(201).json({
       message: `Recorded ${count} completed lecture(s) for ${subject.name}.`,

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import useAuth from '../context/useAuth'
+import useSocketEvent from '../hooks/useSocketEvent'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
@@ -65,6 +66,21 @@ function AnnouncementsPage() {
       active = false
     }
   }, [canPost])
+
+  useSocketEvent('announcement:created', (payload) => {
+    const incoming = payload?.announcement
+    if (!incoming?._id) return
+
+    setAnnouncements((current) => {
+      if (current.some((item) => item._id === incoming._id)) return current
+      return [incoming, ...current]
+    })
+
+    const creatorId = String(incoming.createdBy?._id || incoming.createdBy || '')
+    if (creatorId && creatorId !== String(user.id)) {
+      toast(`New announcement: ${incoming.title}`, { id: `ann-${incoming._id}` })
+    }
+  })
 
   const sortedAnnouncements = useMemo(
     () =>

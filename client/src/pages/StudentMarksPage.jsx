@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import useSocketEvent from '../hooks/useSocketEvent'
 import Badge from '../components/ui/Badge'
 import Card from '../components/ui/Card'
 import EmptyState from '../components/ui/EmptyState'
@@ -109,6 +110,7 @@ function StudentMarksPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [term, setTerm] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -134,7 +136,11 @@ function StudentMarksPage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [reloadKey])
+
+  useSocketEvent('marks:updated', () => {
+    setReloadKey((k) => k + 1)
+  })
 
   const terms = useMemo(() => {
     const uniqueTerms = new Map()

@@ -14,6 +14,7 @@ import StatCard from '../components/ui/StatCard'
 import FacultyAvailabilityTab from '../components/timetable/FacultyAvailabilityTab'
 import TimetableVersionsTab from '../components/timetable/TimetableVersionsTab'
 import useAuth from '../context/useAuth'
+import useSocketEvent from '../hooks/useSocketEvent'
 import { formatClassLabel } from '../utils/classDisplay'
 
 const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
@@ -61,6 +62,7 @@ function TimetablePage() {
   const [publishing, setPublishing] = useState(false)
   const [revalidating, setRevalidating] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const [facultyReloadKey, setFacultyReloadKey] = useState(0)
   const [feedback, setFeedback] = useState({ errors: [], notices: [], suggestions: [] })
   const [overwriteDialogOpen, setOverwriteDialogOpen] = useState(false)
 
@@ -82,32 +84,16 @@ function TimetablePage() {
   })
 
   useEffect(() => {
+    if (!isTeacher) return undefined
     let active = true
 
-    const request = isTeacher
-      ? api.get(`/timetable/faculty/${user.id}`)
-          .then((response) => {
-            if (!active) return
-            setFacultyTimetable(response.data.timetable || [])
-            setConfig(response.data.configuration || null)
-            setFacultyDayTimeline(response.data.dayTimeline || [])
-          })
-      : Promise.all([
-          api.get('/departments'),
-          api.get('/timetable/config'),
-          api.get('/users/teachers'),
-        ]).then(([departmentsResponse, configResponse, teachersResponse]) => {
-          if (!active) return
-          const loadedDepts = departmentsResponse.data.departments || []
-          setDepartments(loadedDepts)
-          setConfig(configResponse.data.configuration || null)
-          setTeachers(teachersResponse.data.teachers || [])
-          if (loadedDepts.length > 0) {
-            setSelectedDepartment(loadedDepts[0]._id)
-          }
-        })
-
-    request
+    api.get(`/timetable/faculty/${user.id}`)
+      .then((response) => {
+        if (!active) return
+        setFacultyTimetable(response.data.timetable || [])
+        setConfig(response.data.configuration || null)
+        setFacultyDayTimeline(response.data.dayTimeline || [])
+      })
       .catch((error) => {
         if (!active) return
         toast.error(error.response?.data?.message || 'Unable to load timetable data.')
@@ -119,7 +105,55 @@ function TimetablePage() {
     return () => {
       active = false
     }
-  }, [isTeacher, user.id])
+  }, [isTeacher, user.id, facultyReloadKey])
+
+  useEffect(() => {
+    if (isTeacher) return undefined
+    let active = true
+
+    Promise.all([
+      api.get('/departments'),
+      api.get('/timetable/config'),
+      api.get('/users/teachers'),
+    ])
+      .then(([departmentsResponse, configResponse, teachersResponse]) => {
+        if (!active) return
+        const loadedDepts = departmentsResponse.data.departments || []
+        setDepartments(loadedDepts)
+        setConfig(configResponse.data.configuration || null)
+        setTeachers(teachersResponse.data.teachers || [])
+        if (loadedDepts.length > 0) {
+          setSelectedDepartment((current) => current || loadedDepts[0]._id)
+        }
+      })
+      .catch((error) => {
+        if (!active) return
+        toast.error(error.response?.data?.message || 'Unable to load timetable data.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [isTeacher])
+
+  useSocketEvent('timetable:updated', (payload) => {
+    if (isTeacher) {
+      setFacultyReloadKey((k) => k + 1)
+      return
+    }
+    if (!saving && (!payload?.classId || payload.classId === selectedClassId)) {
+      setReloadKey((k) => k + 1)
+    }
+  })
+
+  useSocketEvent('room:updated', () => {
+    if (!isTeacher && !saving && selectedClassId) {
+      setReloadKey((k) => k + 1)
+    }
+  })
 
   useEffect(() => {
     if (!selectedDepartment || isTeacher) return undefined

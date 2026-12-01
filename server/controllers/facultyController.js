@@ -4,6 +4,7 @@ const Timetable = require('../models/Timetable')
 const TimetableConfiguration = require('../models/TimetableConfiguration')
 const User = require('../models/User')
 const { createNotificationsForUsers, getActiveSuperadminIds } = require('../utils/notifications')
+const { emitToRooms } = require('../socket')
 const {
   findTeacherLeaveConflictsAndSubstitutes,
   getMaxConsecutiveRun,
@@ -152,6 +153,15 @@ async function updateFacultyAvailability(req, res, next) {
         })
       }
     }
+
+    emitToRooms(
+      ['role:superadmin', `user:${getId(teacher._id)}`],
+      'faculty:availability-updated',
+      {
+        teacherId: getId(teacher._id),
+        flaggedClassCount,
+      },
+    )
 
     return res.json({
       message: flaggedClassCount > 0
@@ -367,6 +377,21 @@ async function createLeave(req, res, next) {
       }
     }
 
+    emitToRooms(
+      [
+        'role:superadmin',
+        `user:${getId(teacherId)}`,
+        ...(leave.substituteTeacher?._id ? [`user:${getId(leave.substituteTeacher._id)}`] : []),
+      ],
+      'faculty:leave-updated',
+      {
+        action: 'created',
+        leaveId: getId(leave._id),
+        teacherId: getId(teacherId),
+        status: finalStatus,
+      },
+    )
+
     return res.status(201).json({
       message: finalStatus === 'approved' ? 'Leave approved and saved.' : 'Leave request submitted.',
       leave,
@@ -473,6 +498,21 @@ async function reviewLeave(req, res, next) {
       })
     }
 
+    emitToRooms(
+      [
+        'role:superadmin',
+        `user:${getId(leave.teacher._id)}`,
+        ...(leave.substituteTeacher?._id ? [`user:${getId(leave.substituteTeacher._id)}`] : []),
+      ],
+      'faculty:leave-updated',
+      {
+        action: status,
+        leaveId: getId(leave._id),
+        teacherId: getId(leave.teacher._id),
+        status,
+      },
+    )
+
     return res.json({
       message: `Leave ${status}.`,
       leave,
@@ -504,7 +544,26 @@ async function deleteLeave(req, res, next) {
       }
     }
 
+    const deletedTeacherId = getId(leave.teacher)
+    const deletedSubId = getId(leave.substituteTeacher)
+    const deletedLeaveId = getId(leave._id)
+
     await leave.deleteOne()
+
+    emitToRooms(
+      [
+        'role:superadmin',
+        `user:${deletedTeacherId}`,
+        ...(deletedSubId ? [`user:${deletedSubId}`] : []),
+      ],
+      'faculty:leave-updated',
+      {
+        action: 'deleted',
+        leaveId: deletedLeaveId,
+        teacherId: deletedTeacherId,
+      },
+    )
+
     return res.status(204).send()
   } catch (error) {
     return next(error)

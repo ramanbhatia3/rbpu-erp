@@ -1,5 +1,6 @@
 const mongoose = require('mongoose')
 const Notification = require('../models/Notification')
+const { emitToUser } = require('../socket')
 
 async function listMyNotifications(req, res, next) {
   try {
@@ -33,6 +34,10 @@ async function markNotificationRead(req, res, next) {
       return res.status(404).json({ message: 'Notification not found.' })
     }
 
+    emitToUser(req.user._id, 'notification:read', {
+      notificationId: String(notification._id),
+    })
+
     return res.json({ notification })
   } catch (error) {
     return next(error)
@@ -45,6 +50,8 @@ async function markAllNotificationsRead(req, res, next) {
       { recipient: req.user._id, isRead: false },
       { $set: { isRead: true } },
     )
+
+    emitToUser(req.user._id, 'notification:read-all', {})
 
     return res.json({
       message: 'All notifications marked as read.',

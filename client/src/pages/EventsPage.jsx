@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import useAuth from '../context/useAuth'
+import useSocketEvent from '../hooks/useSocketEvent'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
 import EmptyState from '../components/ui/EmptyState'
@@ -173,6 +174,10 @@ function EventsPage() {
       controller.abort()
     }
   }, [loadEvents])
+
+  useSocketEvent('event:updated', () => {
+    loadEvents()
+  })
 
   useEffect(() => {
     if (!canManage) return undefined

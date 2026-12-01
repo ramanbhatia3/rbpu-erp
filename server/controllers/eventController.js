@@ -3,6 +3,7 @@ const Class = require('../models/Class')
 const Department = require('../models/Department')
 const Event = require('../models/Event')
 const Subject = require('../models/Subject')
+const { emitToScopedCommunity } = require('../socket')
 
 function getId(value) {
   return String(value?._id || value)
@@ -178,6 +179,16 @@ async function createEvent(req, res, next) {
       { path: 'createdBy', select: 'name role' },
     ])
 
+    emitToScopedCommunity(
+      {
+        visibility: event.visibility,
+        department: event.department,
+        classId: event.class,
+      },
+      'event:updated',
+      { action: 'created', event: event.toObject ? event.toObject() : event },
+    )
+
     return res.status(201).json({ event })
   } catch (error) {
     return next(error)
@@ -226,6 +237,16 @@ async function updateEvent(req, res, next) {
       { path: 'createdBy', select: 'name role' },
     ])
 
+    emitToScopedCommunity(
+      {
+        visibility: event.visibility,
+        department: event.department,
+        classId: event.class,
+      },
+      'event:updated',
+      { action: 'updated', event: event.toObject ? event.toObject() : event },
+    )
+
     return res.json({ event })
   } catch (error) {
     return next(error)
@@ -246,7 +267,20 @@ async function deleteEvent(req, res, next) {
       return res.status(403).json({ message: scope.error })
     }
 
+    const deletedSnapshot = {
+      visibility: event.visibility,
+      department: event.department,
+      classId: event.class,
+    }
+    const deletedId = String(event._id)
+
     await event.deleteOne()
+
+    emitToScopedCommunity(deletedSnapshot, 'event:updated', {
+      action: 'deleted',
+      eventId: deletedId,
+    })
+
     return res.status(204).send()
   } catch (error) {
     return next(error)

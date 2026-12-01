@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import universityLogo from '../../assets/rbpulogo.webp'
 import useAuth from '../../context/useAuth'
+import useSocket from '../../context/useSocket'
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 import EmptyState from '../ui/EmptyState'
@@ -189,6 +190,7 @@ function DashboardLayout({ user, role, children }) {
   const isSyllabusPage = location.pathname.endsWith('/syllabus')
   const [selectedMenu, setSelectedMenu] = useState('Overview')
   const { logout } = useAuth()
+  const { connected: socketConnected } = useSocket()
   const navigate = useNavigate()
   const menu = roleMenus[role] || roleMenus.student
 
@@ -530,6 +532,21 @@ function DashboardLayout({ user, role, children }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            <span
+              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
+                socketConnected
+                  ? 'border-emerald-200 bg-emerald-50/90 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-slate-200 bg-white text-slate-500 dark:border-[#2b2e36] dark:bg-[#181b22] dark:text-[#8a919e]'
+              }`}
+              title={socketConnected ? 'Real-time updates connected' : 'Connecting real-time updates...'}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  socketConnected ? 'animate-pulse bg-emerald-500' : 'bg-amber-400'
+                }`}
+              />
+              {socketConnected ? 'Live' : 'Connecting'}
+            </span>
             <NotificationBell />
             <button
               aria-label={`Switch to ${isDark ? 'light' : 'dark'} theme`}

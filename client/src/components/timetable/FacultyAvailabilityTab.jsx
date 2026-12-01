@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
+import useSocketEvent from '../../hooks/useSocketEvent'
 import AvailabilityGrid from './AvailabilityGrid'
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
@@ -128,6 +129,14 @@ function FacultyAvailabilityTab({ user, configuration, dayTimeline = [], departm
       active = false
     }
   }, [isAdmin, deptFilter, reloadKey])
+
+  useSocketEvent('faculty:availability-updated', () => {
+    setReloadKey((k) => k + 1)
+  })
+
+  useSocketEvent('faculty:leave-updated', () => {
+    setReloadKey((k) => k + 1)
+  })
 
   const activeTeacher = facultyList.find((item) => item._id === selectedTeacherId) || facultyList[0] || null
   const workingDays = configuration?.workingDays?.length

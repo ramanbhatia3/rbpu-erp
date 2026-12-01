@@ -2,6 +2,7 @@ const Announcement = require('../models/Announcement')
 const Class = require('../models/Class')
 const Department = require('../models/Department')
 const Subject = require('../models/Subject')
+const { emitToScopedCommunity } = require('../socket')
 
 async function createAnnouncement(req, res, next) {
   try {
@@ -47,6 +48,12 @@ async function createAnnouncement(req, res, next) {
       { path: 'class', select: 'name semester' },
       { path: 'createdBy', select: 'name role' },
     ])
+
+    emitToScopedCommunity(
+      { visibility, department, classId },
+      'announcement:created',
+      { announcement: announcement.toObject ? announcement.toObject() : announcement },
+    )
 
     return res.status(201).json({ announcement })
   } catch (error) {
