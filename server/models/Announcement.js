@@ -27,6 +27,15 @@ const announcementSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Class',
     },
+    targetRoles: {
+      type: [
+        {
+          type: String,
+          enum: ['hod', 'teacher', 'student'],
+        },
+      ],
+      default: ['hod', 'teacher', 'student'],
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

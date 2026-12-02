@@ -5,7 +5,8 @@ const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
-const teachersOnly = [protect, authorizeRoles('teacher')]
+const facultyWrite = [protect, authorizeRoles('teacher', 'hod')]
+const facultyOrAdminRead = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
 
 const recordsValidation = body('records')
   .isArray({ min: 1, max: 500 })
@@ -19,7 +20,7 @@ const statusValidation = body('records.*.status')
 
 router.post(
   '/',
-  ...teachersOnly,
+  ...facultyWrite,
   body('class').isMongoId().withMessage('Select a valid class.'),
   body('subject').isMongoId().withMessage('Select a valid subject.'),
   body('date')
@@ -40,7 +41,7 @@ router.post(
 
 router.put(
   '/:id',
-  ...teachersOnly,
+  ...facultyWrite,
   param('id').isMongoId().withMessage('Attendance ID is invalid.'),
   recordsValidation,
   studentValidation,
@@ -51,7 +52,7 @@ router.put(
 
 router.get(
   '/class/:classId/students',
-  ...teachersOnly,
+  ...facultyOrAdminRead,
   param('classId').isMongoId().withMessage('Class ID is invalid.'),
   checkValidation,
   attendanceController.listClassStudents,
@@ -59,7 +60,7 @@ router.get(
 
 router.get(
   '/class/:classId',
-  ...teachersOnly,
+  ...facultyOrAdminRead,
   param('classId').isMongoId().withMessage('Class ID is invalid.'),
   query('subject').optional().isMongoId().withMessage('Subject ID is invalid.'),
   query('date')

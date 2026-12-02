@@ -29,15 +29,16 @@ function getErrorMessage(error, fallback) {
   return error.response?.data?.message || fallback
 }
 
-function TeacherUsersPage() {
+function TeacherUsersPage({ readOnly = false }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const isAddingFromClass = searchParams.get('add') === '1'
+  const isAddingFromClass = !readOnly && searchParams.get('add') === '1'
   const [users, setUsers] = useState([])
   const [departments, setDepartments] = useState([])
   const [classes, setClasses] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [search, setSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState('faculty')
   const [departmentFilter, setDepartmentFilter] = useState(() => searchParams.get('department') || '')
   const [classFilter, setClassFilter] = useState(() => searchParams.get('class') || '')
   const [activeFilter, setActiveFilter] = useState('')
@@ -55,13 +56,13 @@ function TeacherUsersPage() {
   const [updatingStatus, setUpdatingStatus] = useState(false)
 
   const userParams = useMemo(() => {
-    const params = { role: 'teacher' }
-    if (departmentFilter) params.department = departmentFilter
+    const params = { role: roleFilter || 'faculty' }
+    if (!readOnly && departmentFilter) params.department = departmentFilter
     if (classFilter) params.class = classFilter
     if (search.trim()) params.search = search.trim()
     if (activeFilter) params.active = activeFilter
     return params
-  }, [departmentFilter, classFilter, search, activeFilter])
+  }, [roleFilter, readOnly, departmentFilter, classFilter, search, activeFilter])
 
   useEffect(() => {
     let active = true
@@ -190,6 +191,7 @@ function TeacherUsersPage() {
     const payload = {
       name: form.name.trim(),
       email: form.email.trim(),
+      role: form.role === 'hod' ? 'hod' : 'teacher',
       department: form.department,
       ...(editingUser && form.password ? { password: form.password } : {}),
     }
@@ -197,13 +199,12 @@ function TeacherUsersPage() {
     try {
       if (editingUser) {
         const response = await api.put(`/users/${editingUser._id}`, payload)
-        toast.success('Teacher updated.')
+        toast.success('Faculty account updated.')
         setModalOpen(false)
         setUsers((current) => current.map((item) => item._id === editingUser._id ? response.data.user : item))
       } else {
         const response = await api.post('/users', {
           ...payload,
-          role: 'teacher',
           password: form.password,
         })
         setCreatedCredentials({
@@ -211,7 +212,7 @@ function TeacherUsersPage() {
           email: response.data.user.email,
           password: form.password,
         })
-        toast.success('Teacher created.')
+        toast.success(`${payload.role === 'hod' ? 'HOD' : 'Teacher'} created.`)
         refreshUsers()
       }
     } catch (error) {
@@ -241,6 +242,15 @@ function TeacherUsersPage() {
     { key: 'name', label: 'Name' },
     { key: 'email', label: 'Email' },
     {
+      key: 'role',
+      label: 'Role',
+      render: (user) => (
+        <Badge color={user.role === 'hod' ? 'blue' : 'slate'}>
+          {user.role === 'hod' ? 'HOD' : 'Teacher'}
+        </Badge>
+      ),
+    },
+    {
       key: 'department',
       label: 'Department',
       render: (user) => user.department?.name || '—',
@@ -254,24 +264,28 @@ function TeacherUsersPage() {
         </Badge>
       ),
     },
-    {
-      key: 'actions',
-      label: 'Actions',
-      render: (user) => (
-        <div className="flex flex-wrap gap-2">
-          <Button className="px-3 py-1.5" variant="secondary" onClick={() => openEdit(user)}>
-            Edit
-          </Button>
-          <Button
-            className="px-3 py-1.5"
-            variant={user.isActive ? 'danger' : 'secondary'}
-            onClick={() => setStatusUser(user)}
-          >
-            {user.isActive ? 'Suspend' : 'Reactivate'}
-          </Button>
-        </div>
-      ),
-    },
+    ...(!readOnly
+      ? [
+          {
+            key: 'actions',
+            label: 'Actions',
+            render: (user) => (
+              <div className="flex flex-wrap gap-2">
+                <Button className="px-3 py-1.5" variant="secondary" onClick={() => openEdit(user)}>
+                  Edit
+                </Button>
+                <Button
+                  className="px-3 py-1.5"
+                  variant={user.isActive ? 'danger' : 'secondary'}
+                  onClick={() => setStatusUser(user)}
+                >
+                  {user.isActive ? 'Suspend' : 'Reactivate'}
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -279,32 +293,53 @@ function TeacherUsersPage() {
       <section className="space-y-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">Teacher Management</h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">Create and manage teacher accounts.</p>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">
+              {readOnly ? 'Department Faculty' : 'Teacher & HOD Management'}
+            </h1>
+            <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
+              {readOnly
+                ? `Teachers and Head of Department in ${departments[0]?.name || 'your department'}.`
+                : 'Create and manage teacher and HOD accounts across departments.'}
+            </p>
           </div>
-          <Button className="w-full sm:w-auto" onClick={openCreate}>Add Teacher</Button>
+          {!readOnly && (
+            <Button className="w-full sm:w-auto" onClick={openCreate}>Add Faculty / HOD</Button>
+          )}
         </div>
 
         <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Input id="teacher-search" label="Search" type="search" placeholder="Name, email, department..." value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} />
           <Select
-            id="teacher-department-filter"
-            label="Department"
-            value={departmentFilter}
-            onChange={(event) => { updateFilter(setDepartmentFilter, event.target.value); setClassFilter('') }}
+            id="teacher-role-filter"
+            label="Role"
+            value={roleFilter}
+            onChange={(event) => updateFilter(setRoleFilter, event.target.value)}
             options={[
-              { value: '', label: 'All departments' },
-              ...departments.map((item) => ({ value: item._id, label: item.name })),
+              { value: 'faculty', label: 'All Faculty (Teachers & HODs)' },
+              { value: 'teacher', label: 'Teachers only' },
+              { value: 'hod', label: 'HODs only' },
             ]}
           />
+          {!readOnly && (
+            <Select
+              id="teacher-department-filter"
+              label="Department"
+              value={departmentFilter}
+              onChange={(event) => { updateFilter(setDepartmentFilter, event.target.value); setClassFilter('') }}
+              options={[
+                { value: '', label: 'All departments' },
+                ...departments.map((item) => ({ value: item._id, label: item.name })),
+              ]}
+            />
+          )}
           <Select
             id="teacher-class-filter"
             label="Class"
             value={classFilter}
             onChange={(event) => updateFilter(setClassFilter, event.target.value)}
-            disabled={!departmentFilter}
+            disabled={!readOnly && !departmentFilter}
             options={[
-              { value: '', label: departmentFilter ? 'All classes' : 'Choose department first' },
+              { value: '', label: readOnly || departmentFilter ? 'All classes' : 'Choose department first' },
               ...filteredClasses.map((item) => ({ value: item._id, label: `${item.name} · Sem ${item.semester}` })),
             ]}
           />
@@ -330,14 +365,14 @@ function TeacherUsersPage() {
             <Table borderless stickyFirstCol columns={columns} rows={users} getRowKey={(user) => user._id} />
           </Card>
         ) : (
-          <EmptyState title="No teachers found" message="Try adjusting the filters or add a new teacher." />
+          <EmptyState title="No faculty found" message="Try adjusting the filters." />
         )}
       </section>
 
       <Modal
         isOpen={modalOpen || isAddingFromClass}
         onClose={closeUserModal}
-        title={createdCredentials ? 'Teacher created' : editingUser ? 'Edit Teacher' : 'Add Teacher'}
+        title={createdCredentials ? 'Faculty account created' : editingUser ? 'Edit Faculty / HOD' : 'Add Faculty / HOD'}
       >
         {createdCredentials ? (
           <div className="space-y-4">
@@ -355,6 +390,17 @@ function TeacherUsersPage() {
           <form className="space-y-4" onSubmit={handleSubmit}>
             <Input id="managed-teacher-name" label="Full name" name="name" value={form.name} onChange={updateForm} required maxLength={100} />
             <Input id="managed-teacher-email" label="Email" name="email" type="email" value={form.email} onChange={updateForm} required />
+            <Select
+              id="managed-teacher-role"
+              label="Role"
+              name="role"
+              value={form.role}
+              onChange={updateForm}
+              options={[
+                { value: 'teacher', label: 'Teacher' },
+                { value: 'hod', label: 'HOD (Head of Department)' },
+              ]}
+            />
             {editingUser && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input id="managed-teacher-edit-password" label="New password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} value={form.password} onChange={updateForm} placeholder="Leave blank to keep current password" />
@@ -381,7 +427,7 @@ function TeacherUsersPage() {
             )}
             <div className="flex justify-end gap-3 pt-2">
               <Button variant="secondary" onClick={closeUserModal} disabled={saving}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : editingUser ? 'Save changes' : 'Create teacher'}</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : editingUser ? 'Save changes' : 'Create account'}</Button>
             </div>
           </form>
         )}

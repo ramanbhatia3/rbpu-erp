@@ -3,6 +3,7 @@ const Department = require('../models/Department')
 const Class = require('../models/Class')
 const Subject = require('../models/Subject')
 const User = require('../models/User')
+const { FACULTY_ROLES, isFacultyRole } = require('../utils/roles')
 
 function isDuplicateCode(error) {
   return error.code === 11000 && error.keyPattern?.code
@@ -13,11 +14,30 @@ async function getValidHod(hodId) {
 
   const hod = await User.findOne({
     _id: hodId,
-    role: 'teacher',
+    role: { $in: FACULTY_ROLES },
     isActive: true,
   }).select('_id')
 
   return hod
+}
+
+async function syncDepartmentHodRoles({ newHodId, previousHodId } = {}) {
+  if (newHodId) {
+    await User.findOneAndUpdate(
+      { _id: newHodId, role: 'teacher' },
+      { $set: { role: 'hod' } },
+    )
+  }
+
+  if (previousHodId && String(previousHodId) !== String(newHodId || '')) {
+    const stillHodElsewhere = await Department.exists({ hod: previousHodId })
+    if (!stillHodElsewhere) {
+      await User.findOneAndUpdate(
+        { _id: previousHodId, role: 'hod' },
+        { $set: { role: 'teacher' } },
+      )
+    }
+  }
 }
 
 function sendDepartmentError(error, res, next) {
@@ -30,16 +50,16 @@ function sendDepartmentError(error, res, next) {
 
 async function listDepartments(req, res, next) {
   try {
-    if (req.user.role === 'teacher' && !req.user.department) {
+    const facultyScoped = isFacultyRole(req.user.role)
+    if (facultyScoped && !req.user.department) {
       return res.status(403).json({
         message: 'Your account is not assigned to a department.',
       })
     }
 
-    const filter =
-      req.user.role === 'teacher'
-        ? { _id: req.user.department }
-        : {}
+    const filter = facultyScoped
+      ? { _id: req.user.department }
+      : {}
     const search = req.query.search?.trim()
 
     if (search) {
@@ -51,7 +71,7 @@ async function listDepartments(req, res, next) {
     }
 
     const departments = await Department.find(filter)
-      .populate('hod', 'name email')
+      .populate('hod', 'name email role')
       .sort({ name: 1 })
 
     return res.json({ departments })
@@ -62,8 +82,8 @@ async function listDepartments(req, res, next) {
 
 async function listTeachers(req, res, next) {
   try {
-    const teachers = await User.find({ role: 'teacher', isActive: true })
-      .select('name email')
+    const teachers = await User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
+      .select('name email role department')
       .sort({ name: 1 })
 
     return res.json({ teachers })
@@ -78,7 +98,7 @@ async function createDepartment(req, res, next) {
 
     if (hod && !(await getValidHod(hod))) {
       return res.status(400).json({
-        message: 'The HOD must be an active teacher.',
+        message: 'The HOD must be an active teacher or HOD account.',
       })
     }
 
@@ -88,7 +108,11 @@ async function createDepartment(req, res, next) {
       hod: hod || undefined,
     })
 
-    await department.populate('hod', 'name email')
+    if (hod) {
+      await syncDepartmentHodRoles({ newHodId: hod })
+    }
+
+    await department.populate('hod', 'name email role')
     return res.status(201).json({ department })
   } catch (error) {
     return sendDepartmentError(error, res, next)
@@ -101,6 +125,11 @@ async function updateDepartment(req, res, next) {
       return res.status(400).json({ message: 'Department ID is invalid.' })
     }
 
+    const existingDepartment = await Department.findById(req.params.id).select('hod')
+    if (!existingDepartment) {
+      return res.status(404).json({ message: 'Department not found.' })
+    }
+
     const updates = {}
     const { name, code, hod } = req.body
 
@@ -110,7 +139,7 @@ async function updateDepartment(req, res, next) {
     if (hod !== undefined) {
       if (hod && !(await getValidHod(hod))) {
         return res.status(400).json({
-          message: 'The HOD must be an active teacher.',
+          message: 'The HOD must be an active teacher or HOD account.',
         })
       }
 
@@ -127,10 +156,17 @@ async function updateDepartment(req, res, next) {
       req.params.id,
       updates,
       { returnDocument: 'after', runValidators: true },
-    ).populate('hod', 'name email')
+    ).populate('hod', 'name email role')
 
     if (!department) {
       return res.status(404).json({ message: 'Department not found.' })
+    }
+
+    if (hod !== undefined) {
+      await syncDepartmentHodRoles({
+        newHodId: hod || null,
+        previousHodId: existingDepartment.hod,
+      })
     }
 
     return res.json({ department })

@@ -9,6 +9,7 @@ const User = require('./models/User')
 const {
   authenticateSocketUser,
   closeSocket,
+  emitScopedAnnouncement,
   emitTimetableUpdate,
   emitToScopedCommunity,
   emitToUser,
@@ -223,6 +224,160 @@ test('Socket.IO live server delivers targeted notifications, scoped announcement
     assert.equal(stu7bNotified, false)
     assert.equal(stu3aAnnounced, false)
     assert.equal(stu3aTtEvents.length, 0)
+  } finally {
+    for (const sock of sockets) {
+      try {
+        sock.disconnect()
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+    await closeSocket()
+    await new Promise((resolve) => httpServer.close(resolve))
+    User.findById = origUserFindById
+    Class.find = origClassFind
+    Subject.find = origSubjectFind
+    process.env.JWT_SECRET = prevSecret
+  }
+})
+
+test('resolveSocketRooms and emitScopedAnnouncement enforce HOD and role-scoped announcement isolation', async () => {
+  const hodRooms = resolveSocketRooms(
+    {
+      _id: 'hod-cse',
+      role: 'hod',
+      department: 'd-cse',
+    },
+    { advisorClassIds: ['c-cse-7a'], taughtClassIds: ['c-cse-7b'] },
+  )
+  assert.deepEqual(hodRooms.sort(), [
+    'class:c-cse-7a',
+    'class:c-cse-7b',
+    'department-hod:d-cse',
+    'department-teacher:d-cse',
+    'department:d-cse',
+    'role:hod',
+    'teacher-class:c-cse-7a',
+    'teacher-class:c-cse-7b',
+    'user:hod-cse',
+  ])
+  assert.equal(hodRooms.includes('role:superadmin'), false)
+
+  const prevSecret = process.env.JWT_SECRET
+  process.env.JWT_SECRET = 'socket-test-secret-scoped-ann'
+
+  const origUserFindById = User.findById
+  const origClassFind = Class.find
+  const origSubjectFind = Subject.find
+
+  const usersById = new Map([
+    ['u-admin', { _id: 'u-admin', role: 'superadmin', isActive: true }],
+    ['u-hod-cse', { _id: 'u-hod-cse', role: 'hod', department: 'd-cse', isActive: true }],
+    ['u-hod-me', { _id: 'u-hod-me', role: 'hod', department: 'd-me', isActive: true }],
+    ['u-t-cse', { _id: 'u-t-cse', role: 'teacher', department: 'd-cse', isActive: true }],
+    ['u-stu-cse', { _id: 'u-stu-cse', role: 'student', department: 'd-cse', class: 'c-cse-7b', isActive: true }],
+    ['u-stu-me', { _id: 'u-stu-me', role: 'student', department: 'd-me', class: 'c-me-3a', isActive: true }],
+  ])
+
+  User.findById = (id) => ({
+    select: () => ({
+      lean: async () => usersById.get(String(id)) || null,
+    }),
+  })
+  Class.find = () => ({ distinct: async () => [] })
+  Subject.find = () => ({ distinct: async () => [] })
+
+  const httpServer = http.createServer()
+  const sockets = []
+
+  try {
+    await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
+    const { port } = httpServer.address()
+    const baseUrl = `http://127.0.0.1:${port}`
+    initSocket(httpServer, { origin: '*' })
+
+    const connectAs = (userId) =>
+      new Promise((resolve, reject) => {
+        const token = jwt.sign({ sub: userId }, process.env.JWT_SECRET)
+        const client = createClient(baseUrl, {
+          auth: { token },
+          transports: ['websocket'],
+          reconnection: false,
+        })
+        sockets.push(client)
+        const timer = setTimeout(() => reject(new Error(`Timeout waiting for socket:ready (${userId})`)), 4000)
+        client.once('socket:ready', () => {
+          clearTimeout(timer)
+          resolve(client)
+        })
+        client.once('connect_error', (err) => {
+          clearTimeout(timer)
+          reject(err)
+        })
+      })
+
+    const [adminSock, hodCseSock, hodMeSock, teacherCseSock, stuCseSock, stuMeSock] = await Promise.all([
+      connectAs('u-admin'),
+      connectAs('u-hod-cse'),
+      connectAs('u-hod-me'),
+      connectAs('u-t-cse'),
+      connectAs('u-stu-cse'),
+      connectAs('u-stu-me'),
+    ])
+
+    const received = {
+      admin: [],
+      hodCse: [],
+      hodMe: [],
+      teacherCse: [],
+      stuCse: [],
+      stuMe: [],
+    }
+    adminSock.on('announcement:created', (p) => received.admin.push(p.announcement.title))
+    hodCseSock.on('announcement:created', (p) => received.hodCse.push(p.announcement.title))
+    hodMeSock.on('announcement:created', (p) => received.hodMe.push(p.announcement.title))
+    teacherCseSock.on('announcement:created', (p) => received.teacherCse.push(p.announcement.title))
+    stuCseSock.on('announcement:created', (p) => received.stuCse.push(p.announcement.title))
+    stuMeSock.on('announcement:created', (p) => received.stuMe.push(p.announcement.title))
+
+    // 1. Admin university-wide HODs only.
+    emitScopedAnnouncement({
+      _id: 'a-hod-only',
+      title: 'HOD Only Brief',
+      visibility: 'university',
+      targetRoles: ['hod'],
+      createdBy: 'u-admin',
+    })
+
+    // 2. Admin CSE department HOD & Teachers.
+    emitScopedAnnouncement({
+      _id: 'a-cse-staff',
+      title: 'CSE Staff Notice',
+      visibility: 'department',
+      department: 'd-cse',
+      targetRoles: ['hod', 'teacher'],
+      createdBy: 'u-admin',
+    })
+
+    // 3. CSE HOD CSE-7B class Students only.
+    emitScopedAnnouncement({
+      _id: 'a-cse-stu',
+      title: 'CSE 7B Lab Notice',
+      visibility: 'class',
+      department: 'd-cse',
+      class: 'c-cse-7b',
+      targetRoles: ['student'],
+      createdBy: 'u-hod-cse',
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    assert.deepEqual(received.admin, ['HOD Only Brief', 'CSE Staff Notice', 'CSE 7B Lab Notice'])
+    assert.deepEqual(received.hodCse, ['HOD Only Brief', 'CSE Staff Notice', 'CSE 7B Lab Notice'])
+    assert.deepEqual(received.hodMe, ['HOD Only Brief'])
+    assert.deepEqual(received.teacherCse, ['CSE Staff Notice'])
+    assert.deepEqual(received.stuCse, ['CSE 7B Lab Notice'])
+    assert.deepEqual(received.stuMe, [])
   } finally {
     for (const sock of sockets) {
       try {

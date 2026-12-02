@@ -6,7 +6,7 @@ const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
 const superadminOnly = [protect, authorizeRoles('superadmin')]
-const departmentReaders = [protect, authorizeRoles('superadmin', 'teacher')]
+const departmentReaders = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
 
 const nameValidation = body('name')
   .trim()

@@ -4,6 +4,7 @@ const Subject = require('../models/Subject')
 const User = require('../models/User')
 const Settings = require('../models/Settings')
 const { emitToRooms } = require('../socket')
+const { getDeptId, isAdminRole, isHodRole } = require('../utils/roles')
 
 function getId(value) {
   return String(value?._id || value)
@@ -161,12 +162,16 @@ async function listClassAttendance(req, res, next) {
   try {
     const { classId } = req.params
     const { subject: subjectId, date } = req.query
-    const classRecord = await Class.findById(classId).select('advisor')
+    const classRecord = await Class.findById(classId).select('advisor department')
 
     if (!classRecord) {
       return res.status(404).json({ message: 'Class not found.' })
     }
 
+    const isAdmin = isAdminRole(req.user.role)
+    const isDeptHod =
+      isHodRole(req.user.role) &&
+      getId(classRecord.department) === getDeptId(req.user)
     const isClassAdvisor =
       classRecord.advisor && getId(classRecord.advisor) === getId(req.user._id)
     const teachesClass = await Subject.exists({
@@ -174,7 +179,7 @@ async function listClassAttendance(req, res, next) {
       teacher: req.user._id,
     })
 
-    if (!isClassAdvisor && !teachesClass) {
+    if (!isAdmin && !isDeptHod && !isClassAdvisor && !teachesClass) {
       return res.status(403).json({ message: 'You do not have access to this class.' })
     }
 
@@ -186,13 +191,13 @@ async function listClassAttendance(req, res, next) {
       if (!subject) {
         return res.status(404).json({ message: 'Subject not found in this class.' })
       }
-      if (!isClassAdvisor && getId(subject.teacher) !== getId(req.user._id)) {
+      if (!isAdmin && !isDeptHod && !isClassAdvisor && getId(subject.teacher) !== getId(req.user._id)) {
         return res.status(403).json({
           message: 'You can only view attendance for subjects assigned to you.',
         })
       }
       filter.subject = subjectId
-    } else if (!isClassAdvisor) {
+    } else if (!isAdmin && !isDeptHod && !isClassAdvisor) {
       const assignedSubjects = await Subject.find({
         class: classId,
         teacher: req.user._id,
@@ -229,12 +234,16 @@ async function listClassAttendance(req, res, next) {
 async function listClassStudents(req, res, next) {
   try {
     const classRecord = await Class.findById(req.params.classId)
-      .select('advisor')
+      .select('advisor department')
 
     if (!classRecord) {
       return res.status(404).json({ message: 'Class not found.' })
     }
 
+    const isAdmin = isAdminRole(req.user.role)
+    const isDeptHod =
+      isHodRole(req.user.role) &&
+      getId(classRecord.department) === getDeptId(req.user)
     const isClassAdvisor =
       classRecord.advisor && getId(classRecord.advisor) === getId(req.user._id)
     const teachesClass = await Subject.exists({
@@ -242,7 +251,7 @@ async function listClassStudents(req, res, next) {
       teacher: req.user._id,
     })
 
-    if (!isClassAdvisor && !teachesClass) {
+    if (!isAdmin && !isDeptHod && !isClassAdvisor && !teachesClass) {
       return res.status(403).json({
         message: 'You must teach a subject or advise this class to view its students.',
       })

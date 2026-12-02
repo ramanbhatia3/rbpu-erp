@@ -7,8 +7,8 @@ const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
 const superadminOnly = [protect, authorizeRoles('superadmin')]
-const canReadAndMark = [protect, authorizeRoles('superadmin', 'teacher')]
-const canRead = [protect, authorizeRoles('superadmin', 'teacher', 'student')]
+const canReadAndMark = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
+const canRead = [protect, authorizeRoles('superadmin', 'hod', 'teacher', 'student')]
 
 const uploadSyllabus = multer({
   storage: multer.memoryStorage(),
@@ -117,7 +117,8 @@ router.post(
 
 router.post(
   '/notify-behind',
-  ...superadminOnly,
+  protect,
+  authorizeRoles('superadmin', 'hod'),
   body('department').optional({ values: 'falsy' }).isMongoId().withMessage('Department ID is invalid.'),
   body('classId').optional({ values: 'falsy' }).isMongoId().withMessage('Class ID is invalid.'),
   checkValidation,

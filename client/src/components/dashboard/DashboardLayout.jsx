@@ -11,6 +11,7 @@ import NotificationBell from './NotificationBell'
 
 const roleLabels = {
   superadmin: 'Super Admin',
+  hod: 'HOD',
   teacher: 'Teacher',
   student: 'Student',
 }
@@ -113,6 +114,19 @@ const roleMenus = {
     ['Announcements', 'AN'],
     ['Events', 'EV'],
   ],
+  hod: [
+    ['Overview', 'OV'],
+    ['Teachers', 'US'],
+    ['Students', 'US'],
+    ['Classes', 'CL'],
+    ['Subjects', 'SB'],
+    ['Syllabus', 'SY'],
+    ['Timetable', 'TM'],
+    ['Attendance', 'AT'],
+    ['Marks', 'MK'],
+    ['Announcements', 'AN'],
+    ['Events', 'EV'],
+  ],
   teacher: [
     ['Overview', 'OV'],
     ['My Classes', 'MC'],
@@ -130,6 +144,7 @@ const roleMenus = {
     ['Syllabus', 'SY'],
     ['Timetable', 'TM'],
     ['Results', 'RS'],
+    ['Announcements', 'AN'],
     ['Fees', 'FI'],
     ['Hostel', 'HS'],
   ],
@@ -151,16 +166,16 @@ function DashboardLayout({ user, role, children }) {
       location.pathname.startsWith('/dashboard/superadmin/departments/')
     )
   const isTeachersPage =
-    role === 'superadmin' &&
+    (role === 'superadmin' || role === 'hod') &&
     (
-      location.pathname === '/dashboard/superadmin/teachers' ||
-      location.pathname.startsWith('/dashboard/superadmin/teachers/')
+      location.pathname === `/dashboard/${role}/teachers` ||
+      location.pathname.startsWith(`/dashboard/${role}/teachers/`)
     )
   const isStudentsPage =
-    role === 'superadmin' &&
+    (role === 'superadmin' || role === 'hod') &&
     (
-      location.pathname === '/dashboard/superadmin/students' ||
-      location.pathname.startsWith('/dashboard/superadmin/students/')
+      location.pathname === `/dashboard/${role}/students` ||
+      location.pathname.startsWith(`/dashboard/${role}/students/`)
     )
   const isFeesHostelPage =
     role === 'superadmin' &&
@@ -168,7 +183,7 @@ function DashboardLayout({ user, role, children }) {
   const isClassesPage = location.pathname.endsWith('/classes')
   const isSubjectsPage = location.pathname.endsWith('/subjects')
   const isAttendancePage =
-    role === 'teacher' && location.pathname.endsWith('/attendance')
+    (role === 'teacher' || role === 'hod') && location.pathname.endsWith('/attendance')
   const isStudentAttendancePage =
     role === 'student' && location.pathname.endsWith('/attendance')
   const isStudentMarksPage =
@@ -178,7 +193,7 @@ function DashboardLayout({ user, role, children }) {
   const isStudentHostelPage =
     role === 'student' && location.pathname.endsWith('/hostel')
   const isTeacherMarksPage =
-    role === 'teacher' && location.pathname.endsWith('/marks')
+    (role === 'teacher' || role === 'hod') && location.pathname.endsWith('/marks')
   const isAdminMarksPage =
     role === 'superadmin' && location.pathname === '/dashboard/superadmin/marks'
   const isSettingsPage =
@@ -226,7 +241,7 @@ function DashboardLayout({ user, role, children }) {
     if (isTeachersPage) return 'Teachers'
     if (isStudentsPage) return 'Students'
     if (isFeesHostelPage) return 'Fees & Hostel'
-    if (isClassesPage) return role === 'superadmin' ? 'Classes' : 'My Classes'
+    if (isClassesPage) return role === 'superadmin' || role === 'hod' ? 'Classes' : 'My Classes'
     if (isSubjectsPage) return 'Subjects'
     if (isSyllabusPage) return 'Syllabus'
     if (isTimetablePage) return 'Timetable'
@@ -260,13 +275,13 @@ function DashboardLayout({ user, role, children }) {
       return
     }
 
-    if (role === 'superadmin' && label === 'Teachers') {
-      navigate('/dashboard/superadmin/teachers')
+    if (['superadmin', 'hod'].includes(role) && label === 'Teachers') {
+      navigate(`/dashboard/${role}/teachers`)
       return
     }
 
-    if (role === 'superadmin' && label === 'Students') {
-      navigate('/dashboard/superadmin/students')
+    if (['superadmin', 'hod'].includes(role) && label === 'Students') {
+      navigate(`/dashboard/${role}/students`)
       return
     }
 
@@ -275,8 +290,8 @@ function DashboardLayout({ user, role, children }) {
       return
     }
 
-    if (role === 'superadmin' && label === 'Marks') {
-      navigate('/dashboard/superadmin/marks')
+    if (['superadmin', 'hod', 'teacher'].includes(role) && label === 'Marks') {
+      navigate(`/dashboard/${role}/marks`)
       return
     }
 
@@ -300,13 +315,8 @@ function DashboardLayout({ user, role, children }) {
       return
     }
 
-    if (role === 'teacher' && label === 'Attendance') {
-      navigate('/dashboard/teacher/attendance')
-      return
-    }
-
-    if (role === 'student' && label === 'Attendance') {
-      navigate('/dashboard/student/attendance')
+    if (['teacher', 'hod', 'student'].includes(role) && label === 'Attendance') {
+      navigate(`/dashboard/${role}/attendance`)
       return
     }
 
@@ -317,11 +327,6 @@ function DashboardLayout({ user, role, children }) {
 
     if (role === 'student' && ['Fees', 'Hostel'].includes(label)) {
       navigate(`/dashboard/student/${label.toLowerCase()}`)
-      return
-    }
-
-    if (role === 'teacher' && label === 'Marks') {
-      navigate('/dashboard/teacher/marks')
       return
     }
 

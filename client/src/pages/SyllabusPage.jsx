@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import api from '../services/api'
 import Badge from '../components/ui/Badge'
@@ -31,9 +32,11 @@ function isPracticalOrLabSubject(item) {
 
 function SyllabusPage() {
   const { user } = useAuth()
+  const [searchParams] = useSearchParams()
   const isAdmin = user.role === 'superadmin'
+  const isHod = user.role === 'hod'
   const isStudent = user.role === 'student'
-  const canLogProgress = isAdmin || user.role === 'teacher'
+  const canLogProgress = isAdmin || isHod || user.role === 'teacher'
   const [activeTab, setActiveTab] = useState(isAdmin ? 'upload' : 'progress')
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
@@ -65,7 +68,7 @@ function SyllabusPage() {
 
   // Progress dashboard state
   const [progressDepartment, setProgressDepartment] = useState('')
-  const [progressClassId, setProgressClassId] = useState('')
+  const [progressClassId, setProgressClassId] = useState(() => searchParams.get('class') || '')
   const [progressClasses, setProgressClasses] = useState([])
   const [plans, setPlans] = useState([])
   const [summary, setSummary] = useState({
@@ -209,9 +212,11 @@ function SyllabusPage() {
   }, [selectedClassId, isAdmin])
 
   useEffect(() => {
-    if (!isAdmin || !progressDepartment) return undefined
+    if (isAdmin && !progressDepartment) return undefined
+    if (!isAdmin && !isHod) return undefined
     let active = true
-    api.get('/classes', { params: { department: progressDepartment } })
+    const params = isAdmin ? { department: progressDepartment } : {}
+    api.get('/classes', { params })
       .then((response) => {
         if (active) setProgressClasses(response.data.classes || [])
       })
@@ -219,13 +224,13 @@ function SyllabusPage() {
     return () => {
       active = false
     }
-  }, [isAdmin, progressDepartment])
+  }, [isAdmin, isHod, progressDepartment])
 
   useEffect(() => {
     let active = true
     const params = {}
     if (isAdmin && progressDepartment) params.department = progressDepartment
-    if (isAdmin && progressClassId) params.class = progressClassId
+    if ((isAdmin || isHod) && progressClassId) params.class = progressClassId
 
     api.get('/syllabus/progress', { params })
       .then((response) => {
@@ -248,7 +253,7 @@ function SyllabusPage() {
     return () => {
       active = false
     }
-  }, [isAdmin, progressDepartment, progressClassId, progressReloadKey])
+  }, [isAdmin, isHod, progressDepartment, progressClassId, progressReloadKey])
 
   useSocketEvent('syllabus:updated', () => {
     setProgressReloadKey((k) => k + 1)
@@ -625,9 +630,11 @@ function SyllabusPage() {
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
             {isAdmin
               ? 'Upload or enter subject syllabi, set Theory (min 4/wk) & Practical (min 2/wk) lecture targets, and monitor completion.'
-              : isStudent
-                ? 'View the complete syllabus units, topics, faculty, and semester lecture plan for each of your subjects.'
-                : 'Inspect your subject syllabus units and topics, track monthly targets, and log delivered lectures.'}
+              : isHod
+                ? 'Monitor department-wide syllabus progress across every class, notify behind-schedule teachers, and log lectures for your own subjects.'
+                : isStudent
+                  ? 'View the complete syllabus units, topics, faculty, and semester lecture plan for each of your subjects.'
+                  : 'Inspect your subject syllabus units and topics, track monthly targets, and log delivered lectures.'}
           </p>
         </div>
         {isAdmin && (
@@ -925,28 +932,30 @@ function SyllabusPage() {
 
       {(!isAdmin || activeTab === 'progress') && (
         <div className="space-y-6">
-          {isAdmin && (
-            <Card className="grid gap-4 sm:grid-cols-2">
-              <Select
-                id="prog-dept"
-                label="Filter department"
-                value={progressDepartment}
-                onChange={(event) => {
-                  setLoadingProgress(true)
-                  setProgressDepartment(event.target.value)
-                  setProgressClassId('')
-                  setProgressClasses([])
-                }}
-                options={[
-                  { value: '', label: 'All departments' },
-                  ...departments.map((dept) => ({ value: dept._id, label: dept.name })),
-                ]}
-              />
+          {(isAdmin || isHod) && (
+            <Card className={`grid gap-4 ${isAdmin ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}>
+              {isAdmin && (
+                <Select
+                  id="prog-dept"
+                  label="Filter department"
+                  value={progressDepartment}
+                  onChange={(event) => {
+                    setLoadingProgress(true)
+                    setProgressDepartment(event.target.value)
+                    setProgressClassId('')
+                    setProgressClasses([])
+                  }}
+                  options={[
+                    { value: '', label: 'All departments' },
+                    ...departments.map((dept) => ({ value: dept._id, label: dept.name })),
+                  ]}
+                />
+              )}
               <Select
                 id="prog-class"
                 label="Filter class / section"
                 value={progressClassId}
-                disabled={!progressDepartment || progressClasses.length === 0}
+                disabled={isAdmin ? (!progressDepartment || progressClasses.length === 0) : progressClasses.length === 0}
                 onChange={(event) => {
                   setLoadingProgress(true)
                   setProgressClassId(event.target.value)
@@ -954,7 +963,7 @@ function SyllabusPage() {
                 options={[
                   {
                     value: '',
-                    label: progressDepartment
+                    label: (isHod || progressDepartment)
                       ? progressClasses.length
                         ? 'All classes in department'
                         : 'No classes in department'
@@ -1011,7 +1020,7 @@ function SyllabusPage() {
                 <p className="text-sm font-bold text-amber-800 dark:text-amber-300">
                   Syllabus completion alert: {behindPlans.length} subject(s) behind target pace
                 </p>
-                {isAdmin && (
+                {(isAdmin || isHod) && (
                   <Button
                     variant="secondary"
                     className="px-3 py-1 text-xs"
@@ -1054,6 +1063,8 @@ function SyllabusPage() {
             <div className="space-y-4">
               {filteredPlans.map((plan) => {
                 const isPractical = isPracticalOrLabSubject(plan.subject)
+                const planTeacherId = plan.subject?.teacher?._id || plan.subject?.teacher || ''
+                const canLogPlan = canLogProgress && (isAdmin || String(planTeacherId) === String(user.id))
                 return (
                 <Card key={plan._id} className="space-y-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1076,15 +1087,17 @@ function SyllabusPage() {
                         {plan.department?.code} · {plan.class ? formatClassLabel(plan.class) : 'Class'} · Teacher: {plan.subject?.teacher?.name || 'Not assigned'} · {plan.semesterStartDate} to {plan.semesterEndDate}
                       </p>
                     </div>
-                    {canLogProgress && (
+                    {(canLogPlan || isAdmin) && (
                       <div className="flex flex-wrap gap-2">
-                        <Button
-                          variant="primary"
-                          className="px-3 py-1.5 text-xs"
-                          onClick={() => setCompletingPlan(plan)}
-                        >
-                          Log completed lecture
-                        </Button>
+                        {canLogPlan && (
+                          <Button
+                            variant="primary"
+                            className="px-3 py-1.5 text-xs"
+                            onClick={() => setCompletingPlan(plan)}
+                          >
+                            Log completed lecture
+                          </Button>
+                        )}
                         {isAdmin && (
                           <Button
                             variant="secondary"

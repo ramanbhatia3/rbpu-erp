@@ -10,6 +10,7 @@ const {
 const { getComponentsForSubject } = require('../utils/markingScheme')
 const { isStudentEligibleForClass } = require('../utils/marksEligibility')
 const { emitToRooms } = require('../socket')
+const { getDeptId, isAdminRole, isFacultyRole, isHodRole } = require('../utils/roles')
 
 function getId(value) {
   return String(value?._id || value)
@@ -51,7 +52,7 @@ async function validateMarkRelations({ studentId, subject, enteredByRole }) {
   }
 
   const belongsToClass = getId(student.class) === getId(subject.class)
-  if (enteredByRole === 'teacher') {
+  if (isFacultyRole(enteredByRole)) {
     if (!student.isActive) {
       return { error: 'Teachers can only enter marks for active students.' }
     }
@@ -70,12 +71,12 @@ async function validateMarkRelations({ studentId, subject, enteredByRole }) {
 async function createMarks(req, res, next) {
   try {
     const subjectFilter = { _id: req.body.subject }
-    if (req.user.role === 'teacher') subjectFilter.teacher = req.user._id
+    if (isFacultyRole(req.user.role)) subjectFilter.teacher = req.user._id
     const subject = await Subject.findOne(subjectFilter).select('class name code isLab type credits totalMarks internalMax externalMax')
 
     if (!subject) {
       return res.status(403).json({
-        message: req.user.role === 'teacher'
+        message: isFacultyRole(req.user.role)
           ? 'You can only enter marks for subjects assigned to you.'
           : 'The selected subject was not found.',
       })
@@ -156,11 +157,11 @@ async function updateMarks(req, res, next) {
       _id: mark.subject,
       class: mark.class,
     }
-    if (req.user.role === 'teacher') subjectFilter.teacher = req.user._id
+    if (isFacultyRole(req.user.role)) subjectFilter.teacher = req.user._id
     const subject = await Subject.findOne(subjectFilter)
     if (!subject) {
       return res.status(403).json({
-        message: req.user.role === 'teacher'
+        message: isFacultyRole(req.user.role)
           ? 'You can only edit marks for subjects currently assigned to you.'
           : 'The subject for this marks record was not found.',
       })
@@ -216,14 +217,24 @@ async function listClassSubjectMarks(req, res, next) {
       _id: subjectId,
       class: classId,
     }
-    if (req.user.role === 'teacher') subjectFilter.teacher = req.user._id
+    if (req.user.role === 'teacher') {
+      subjectFilter.teacher = req.user._id
+    } else if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      subjectFilter.department = hodDeptId
+    }
     const subject = await Subject.findOne(subjectFilter)
 
     if (!subject) {
       return res.status(403).json({
         message: req.user.role === 'teacher'
           ? 'You can only view marks for your assigned subjects.'
-          : 'The selected subject was not found for this class.',
+          : isHodRole(req.user.role)
+            ? 'You can only view marks for subjects in your department.'
+            : 'The selected subject was not found for this class.',
       })
     }
 
@@ -234,6 +245,7 @@ async function listClassSubjectMarks(req, res, next) {
       .sort({ 'student.name': 1 })
 
     const subjectComponents = getComponentsForSubject(subject, settings)
+    const canEdit = isAdminRole(req.user.role) || getId(subject.teacher) === getId(req.user._id)
 
     return res.json({
       marks: marks.map((mark) => {
@@ -245,6 +257,7 @@ async function listClassSubjectMarks(req, res, next) {
         marksComponents: subjectComponents,
         passingPercentage: settings.passingPercentage,
       },
+      canEdit,
       subject: {
         _id: subject._id,
         name: subject.name,
@@ -255,6 +268,7 @@ async function listClassSubjectMarks(req, res, next) {
         totalMarks: subject.totalMarks,
         internalMax: subject.internalMax,
         externalMax: subject.externalMax,
+        teacher: subject.teacher,
       },
     })
   } catch (error) {

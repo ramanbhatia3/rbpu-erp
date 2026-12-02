@@ -31,9 +31,9 @@ function getErrorMessage(error, fallback) {
   return error.response?.data?.message || fallback
 }
 
-function StudentUsersPage() {
+function StudentUsersPage({ readOnly = false }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const isAddingFromClass = searchParams.get('add') === '1'
+  const isAddingFromClass = !readOnly && searchParams.get('add') === '1'
   const [users, setUsers] = useState([])
   const [departments, setDepartments] = useState([])
   const [classes, setClasses] = useState([])
@@ -45,6 +45,7 @@ function StudentUsersPage() {
   const [activeFilter, setActiveFilter] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editingUser, setEditingUser] = useState(null)
+  const [viewingStudent, setViewingStudent] = useState(null)
   const [form, setForm] = useState(() => ({
     ...blankForm,
     role: 'student',
@@ -63,12 +64,12 @@ function StudentUsersPage() {
 
   const userParams = useMemo(() => {
     const params = { role: 'student' }
-    if (departmentFilter) params.department = departmentFilter
+    if (!readOnly && departmentFilter) params.department = departmentFilter
     if (classFilter) params.class = classFilter
     if (search.trim()) params.search = search.trim()
     if (activeFilter) params.active = activeFilter
     return params
-  }, [departmentFilter, classFilter, search, activeFilter])
+  }, [readOnly, departmentFilter, classFilter, search, activeFilter])
 
   useEffect(() => {
     let active = true
@@ -326,13 +327,20 @@ function StudentUsersPage() {
       label: 'Actions',
       render: (user) => (
         <div className="flex flex-wrap gap-2">
-          <Button className="px-3 py-1.5" variant="secondary" onClick={() => openEdit(user)}>
-            Edit
+          <Button className="px-3 py-1.5" variant="secondary" onClick={() => setViewingStudent(user)}>
+            View Details
           </Button>
-          {user.class && (
-            <Button className="px-3 py-1.5" variant="danger" onClick={() => setRemovingStudent(user)}>
-              Remove
-            </Button>
+          {!readOnly && (
+            <>
+              <Button className="px-3 py-1.5" variant="secondary" onClick={() => openEdit(user)}>
+                Edit
+              </Button>
+              {user.class && (
+                <Button className="px-3 py-1.5" variant="danger" onClick={() => setRemovingStudent(user)}>
+                  Remove
+                </Button>
+              )}
+            </>
           )}
         </div>
       ),
@@ -344,39 +352,47 @@ function StudentUsersPage() {
       <section className="space-y-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">Student Management</h1>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">
+              {readOnly ? 'Department Students' : 'Student Management'}
+            </h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-              Semester 1 starts in August; students advance each January and July and become alumni after semester 8.
+              {readOnly
+                ? `Complete student directory and details for ${departments[0]?.name || 'your department'}.`
+                : 'Semester 1 starts in August; students advance each January and July and become alumni after semester 8.'}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => { setBulkOpen(true); setBulkCredentials([]); setBulkError('') }}>
-              Bulk upload students
-            </Button>
-            <Button onClick={openCreate}>Add Student</Button>
-          </div>
+          {!readOnly && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => { setBulkOpen(true); setBulkCredentials([]); setBulkError('') }}>
+                Bulk upload students
+              </Button>
+              <Button onClick={openCreate}>Add Student</Button>
+            </div>
+          )}
         </div>
 
         <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Input id="student-search" label="Search" type="search" placeholder="Name, email, roll no..." value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} />
-          <Select
-            id="student-department-filter"
-            label="Department"
-            value={departmentFilter}
-            onChange={(event) => { updateFilter(setDepartmentFilter, event.target.value); setClassFilter('') }}
-            options={[
-              { value: '', label: 'All departments' },
-              ...departments.map((item) => ({ value: item._id, label: item.name })),
-            ]}
-          />
+          {!readOnly && (
+            <Select
+              id="student-department-filter"
+              label="Department"
+              value={departmentFilter}
+              onChange={(event) => { updateFilter(setDepartmentFilter, event.target.value); setClassFilter('') }}
+              options={[
+                { value: '', label: 'All departments' },
+                ...departments.map((item) => ({ value: item._id, label: item.name })),
+              ]}
+            />
+          )}
           <Select
             id="student-class-filter"
             label="Class"
             value={classFilter}
             onChange={(event) => updateFilter(setClassFilter, event.target.value)}
-            disabled={!departmentFilter}
+            disabled={!readOnly && !departmentFilter}
             options={[
-              { value: '', label: departmentFilter ? 'All classes' : 'Choose department first' },
+              { value: '', label: readOnly || departmentFilter ? 'All classes' : 'Choose department first' },
               ...filteredClasses.map((item) => ({
                 value: item._id,
                 label: `${item.name} · Sem ${item.semester} · ${getSemesterTerm(item.semester)}`,
@@ -547,6 +563,85 @@ function StudentUsersPage() {
         confirmLabel="Remove from class"
         busy={removingFromClass}
       />
+
+      <Modal
+        isOpen={Boolean(viewingStudent)}
+        onClose={() => setViewingStudent(null)}
+        title={`Student Details · ${viewingStudent?.name || ''}`}
+      >
+        {viewingStudent && (
+          <div className="space-y-4 text-sm text-slate-700 dark:text-[#d1d6e0]">
+            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 dark:border-[#242730] dark:bg-[#101216]">
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Roll Number</p>
+                <p className="mt-0.5 font-semibold text-slate-900 dark:text-white">{viewingStudent.rollNo || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Email</p>
+                <p className="mt-0.5 break-all">{viewingStudent.email || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Department &amp; Class</p>
+                <p className="mt-0.5 font-medium">
+                  {viewingStudent.department?.name || '—'}
+                  {viewingStudent.class ? ` · ${viewingStudent.class.name} Sem ${viewingStudent.class.semester}` : ''}
+                  {viewingStudent.section ? ` (${viewingStudent.section})` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Batch &amp; Progress</p>
+                <p className="mt-0.5">
+                  {viewingStudent.startingYear ? `Batch ${viewingStudent.startingYear}` : '—'}
+                  {viewingStudent.currentSemester ? ` · Semester ${viewingStudent.currentSemester}` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Mobile Number</p>
+                <p className="mt-0.5">{viewingStudent.studentProfile?.mobileNumber || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Blood Group</p>
+                <p className="mt-0.5">{viewingStudent.studentProfile?.bloodGroup || '—'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Father / Mother / Guardian</p>
+                <p className="mt-0.5">
+                  {[
+                    viewingStudent.studentProfile?.fatherName,
+                    viewingStudent.studentProfile?.motherName,
+                    viewingStudent.studentProfile?.guardianName,
+                  ].filter(Boolean).join(' · ') || '—'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Guardian Phone</p>
+                <p className="mt-0.5">{viewingStudent.studentProfile?.guardianPhone || '—'}</p>
+              </div>
+              {viewingStudent.studentProfile?.currentAddress && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs font-semibold uppercase text-slate-400">Current Address</p>
+                  <p className="mt-0.5">{viewingStudent.studentProfile.currentAddress}</p>
+                </div>
+              )}
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Hostel / Transport</p>
+                <p className="mt-0.5">
+                  {viewingStudent.studentServices?.hostel ? `${viewingStudent.studentServices.hostel}${viewingStudent.studentServices.hostelRoom ? ` (${viewingStudent.studentServices.hostelRoom})` : ''}` : 'No Hostel'}
+                  {' · '}
+                  {viewingStudent.studentServices?.usesTransport ? 'Transport Active' : 'No Transport'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold uppercase text-slate-400">Account Status</p>
+                <p className="mt-0.5 font-semibold">{viewingStudent.isActive ? 'Active' : 'Suspended'}</p>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="secondary" onClick={() => setViewingStudent(null)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

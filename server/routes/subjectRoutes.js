@@ -6,7 +6,7 @@ const checkValidation = require('../utils/authValidation')
 const { ROOM_TYPE_ENUM, normalizeRoomType } = require('../utils/roomTypes')
 
 const router = express.Router()
-const canRead = [protect, authorizeRoles('superadmin', 'teacher')]
+const canRead = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
 const superadminOnly = [protect, authorizeRoles('superadmin')]
 
 const nameValidation = body('name')

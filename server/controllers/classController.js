@@ -7,8 +7,14 @@ const Attendance = require('../models/Attendance')
 const Marks = require('../models/Marks')
 const Timetable = require('../models/Timetable')
 const { getCurrentAcademicYear } = require('../utils/academicYear')
+const { getDeptId, isHodRole } = require('../utils/roles')
 
 async function getTeacherScope(req) {
+  if (isHodRole(req.user.role)) {
+    const hodDeptId = getDeptId(req.user)
+    if (!hodDeptId) return { _id: null }
+    return { department: hodDeptId }
+  }
   if (req.user.role !== 'teacher') return {}
 
   const subjectClasses = await Subject.find({ teacher: req.user._id }).distinct('class')
@@ -32,9 +38,19 @@ async function listClasses(req, res, next) {
       { $set: { academicYear: currentAcademicYear } },
     )
 
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view classes in your department.' })
+      }
+    }
+
     const filter = await getTeacherScope(req)
 
-    if (req.query.department) {
+    if (req.query.department && !isHodRole(req.user.role)) {
       filter.department = req.query.department
     }
     if (req.query.semester) {
@@ -62,7 +78,11 @@ async function getClassSubjects(req, res, next) {
       return res.status(404).json({ message: 'Class not found.' })
     }
 
-    if (req.user.role === 'teacher') {
+    if (isHodRole(req.user.role)) {
+      if (String(classRecord.department) !== getDeptId(req.user)) {
+        return res.status(403).json({ message: 'You can only access classes in your department.' })
+      }
+    } else if (req.user.role === 'teacher') {
       const hasAccess =
         String(classRecord.advisor) === String(req.user._id) ||
         await Subject.exists({ class: classRecord._id, teacher: req.user._id })
@@ -73,7 +93,7 @@ async function getClassSubjects(req, res, next) {
 
     const subjects = await Subject.find({ class: req.params.id })
       .populate('department', 'name code')
-      .populate('teacher', 'name email')
+      .populate('teacher', 'name email role')
       .sort({ name: 1 })
 
     return res.json({ class: classRecord, subjects })
@@ -93,7 +113,11 @@ async function getClassFaculty(req, res, next) {
       return res.status(404).json({ message: 'Class not found.' })
     }
 
-    if (req.user.role === 'teacher') {
+    if (isHodRole(req.user.role)) {
+      if (String(classRecord.department) !== getDeptId(req.user)) {
+        return res.status(403).json({ message: 'You can only access classes in your department.' })
+      }
+    } else if (req.user.role === 'teacher') {
       const hasAccess =
         String(classRecord.advisor) === String(req.user._id) ||
         await Subject.exists({ class: classRecord._id, teacher: req.user._id })

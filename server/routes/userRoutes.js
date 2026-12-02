@@ -7,6 +7,7 @@ const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
 const superadminOnly = [protect, authorizeRoles('superadmin')]
+const canReadDirectory = [protect, authorizeRoles('superadmin', 'hod')]
 const uploadCsv = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 1024 * 1024 },
@@ -46,8 +47,8 @@ router.get(
 
 router.get(
   '/',
-  ...superadminOnly,
-  query('role').optional().isIn(['teacher', 'student']).withMessage('Role filter is invalid.'),
+  ...canReadDirectory,
+  query('role').optional().isIn(['hod', 'teacher', 'student', 'faculty']).withMessage('Role filter is invalid.'),
   query('department').optional().isMongoId().withMessage('Department filter is invalid.'),
   query('class').optional().isMongoId().withMessage('Class filter is invalid.'),
   query('active').optional().isIn(['true', 'false']).withMessage('Active filter is invalid.'),
@@ -58,7 +59,7 @@ router.get(
 
 router.get(
   '/teachers',
-  ...superadminOnly,
+  ...canReadDirectory,
   query('department').optional().isMongoId().withMessage('Department filter is invalid.'),
   checkValidation,
   userController.listTeachers,
@@ -137,7 +138,7 @@ router.post(
   ...superadminOnly,
   body('name').trim().notEmpty().isLength({ max: 100 }).withMessage('Name is required and must be 100 characters or fewer.'),
   emailValidation,
-  body('role').isIn(['teacher', 'student']).withMessage('Role must be teacher or student.'),
+  body('role').isIn(['hod', 'teacher', 'student']).withMessage('Role must be hod, teacher, or student.'),
   body('department').isMongoId().withMessage('Select a valid department.'),
   passwordValidation,
   body('class')
@@ -171,6 +172,7 @@ router.put(
   param('id').isMongoId().withMessage('User ID is invalid.'),
   body('name').optional().trim().notEmpty().isLength({ max: 100 }),
   body('email').optional().trim().normalizeEmail().isEmail().withMessage('Enter a valid email address.'),
+  body('role').optional().isIn(['hod', 'teacher']).withMessage('Role can only be changed between teacher and hod.'),
   body('department').optional().isMongoId().withMessage('Select a valid department.'),
   body('class').optional().isMongoId().withMessage('Select a valid class.'),
   body('section').optional().trim().notEmpty().isLength({ max: 20 }),

@@ -27,7 +27,7 @@ function formatDateTime(value) {
   })
 }
 
-function TimetableVersionsTab({ classId, classLabel, onRestored }) {
+function TimetableVersionsTab({ classId, classLabel, onRestored, readOnly = false }) {
   const [versions, setVersions] = useState([])
   const [loading, setLoading] = useState(Boolean(classId))
   const [fromId, setFromId] = useState('')
@@ -285,13 +285,15 @@ function TimetableVersionsTab({ classId, classLabel, onRestored }) {
                     {formatDateTime(ver.createdAt)} {ver.createdBy?.name ? `· by ${ver.createdBy.name}` : ''}
                   </p>
                 </div>
-                <Button
-                  variant="secondary"
-                  className="shrink-0"
-                  onClick={() => setRestoringVersion(ver)}
-                >
-                  Restore as Draft
-                </Button>
+                {!readOnly && (
+                  <Button
+                    variant="secondary"
+                    className="shrink-0"
+                    onClick={() => setRestoringVersion(ver)}
+                  >
+                    Restore as Draft
+                  </Button>
+                )}
               </div>
             )
           })}

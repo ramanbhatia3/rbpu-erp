@@ -42,8 +42,11 @@ function resolveSocketRooms(user, { advisorClassIds = [], taughtClassIds = [] } 
 
   if (deptId) {
     rooms.push(`department:${deptId}`)
-    if (user.role === 'teacher') {
+    if (user.role === 'teacher' || user.role === 'hod') {
       rooms.push(`department-teacher:${deptId}`)
+    }
+    if (user.role === 'hod') {
+      rooms.push(`department-hod:${deptId}`)
     }
   }
 
@@ -51,7 +54,7 @@ function resolveSocketRooms(user, { advisorClassIds = [], taughtClassIds = [] } 
     rooms.push(`class:${classId}`)
   }
 
-  if (user.role === 'teacher') {
+  if (user.role === 'teacher' || user.role === 'hod') {
     const teacherClasses = dedupeStrings([...advisorClassIds, ...taughtClassIds])
     for (const cid of teacherClasses) {
       rooms.push(`class:${cid}`, `teacher-class:${cid}`)
@@ -128,7 +131,7 @@ function initSocket(httpServer, options = {}) {
       let advisorClassIds = []
       let taughtClassIds = []
 
-      if (user?.role === 'teacher') {
+      if (user?.role === 'teacher' || user?.role === 'hod') {
         const [advisorClasses, teachingSubjects] = await Promise.all([
           Class.find({ advisor: user._id }).distinct('_id'),
           Subject.find({ teacher: user._id }).distinct('class'),
@@ -136,6 +139,9 @@ function initSocket(httpServer, options = {}) {
         advisorClassIds = advisorClasses.map((id) => getId(id))
         taughtClassIds = teachingSubjects.map((id) => getId(id))
       }
+
+      socket.advisorClassIds = advisorClassIds
+      socket.taughtClassIds = taughtClassIds
 
       const rooms = resolveSocketRooms(user, { advisorClassIds, taughtClassIds })
       if (rooms.length > 0) {
@@ -198,25 +204,86 @@ function emitToRole(role, eventName, payload) {
 function emitToScopedCommunity({ visibility, department, classId }, eventName, payload) {
   if (!ioInstance || !eventName) return false
   if (visibility === 'university') {
-    return emitToRooms(['role:superadmin', 'role:teacher'], eventName, payload)
+    return emitToRooms(['role:superadmin', 'role:hod', 'role:teacher'], eventName, payload)
   }
   if (visibility === 'department') {
     const deptId = getId(department)
     return emitToRooms(
-      ['role:superadmin', ...(deptId ? [`department-teacher:${deptId}`] : [])],
+      ['role:superadmin', ...(deptId ? [`department-teacher:${deptId}`, `department-hod:${deptId}`] : [])],
       eventName,
       payload,
     )
   }
   if (visibility === 'class') {
     const cid = getId(classId)
+    const deptId = getId(department)
     return emitToRooms(
-      ['role:superadmin', ...(cid ? [`teacher-class:${cid}`] : [])],
+      [
+        'role:superadmin',
+        ...(cid ? [`teacher-class:${cid}`] : []),
+        ...(deptId ? [`department-hod:${deptId}`] : []),
+      ],
       eventName,
       payload,
     )
   }
   return emitToRooms(['role:superadmin'], eventName, payload)
+}
+
+function shouldSocketReceiveAnnouncement(socket, announcement) {
+  const user = socket?.user
+  if (!user?._id || !user?.role) return false
+
+  if (user.role === 'superadmin') return true
+
+  const creatorId = getId(announcement?.createdBy)
+  if (creatorId && getId(user._id) === creatorId) return true
+
+  const allowedRoles =
+    Array.isArray(announcement?.targetRoles) && announcement.targetRoles.length > 0
+      ? announcement.targetRoles
+      : ['hod', 'teacher', 'student']
+
+  if (!allowedRoles.includes(user.role)) return false
+
+  const visibility = announcement?.visibility
+  if (visibility === 'university') return true
+
+  const targetDeptId = getId(announcement?.department)
+  const userDeptId = getId(user.department)
+
+  if (visibility === 'department') {
+    return Boolean(targetDeptId && userDeptId === targetDeptId)
+  }
+
+  if (visibility === 'class') {
+    const targetClassId = getId(announcement?.class)
+    if (!targetClassId) return false
+    if (user.role === 'student') {
+      return getId(user.class) === targetClassId
+    }
+    const facultyClasses = dedupeStrings([...(socket.advisorClassIds || []), ...(socket.taughtClassIds || [])])
+    if (user.role === 'teacher') {
+      return facultyClasses.includes(targetClassId)
+    }
+    if (user.role === 'hod') {
+      return Boolean((targetDeptId && userDeptId === targetDeptId) || facultyClasses.includes(targetClassId))
+    }
+  }
+
+  return false
+}
+
+function emitScopedAnnouncement(announcement) {
+  if (!ioInstance || !announcement) return 0
+  let deliveredCount = 0
+  for (const sock of ioInstance.sockets.sockets.values()) {
+    if (shouldSocketReceiveAnnouncement(sock, announcement)) {
+      sock.emit('announcement:created', { announcement })
+      deliveredCount += 1
+    }
+  }
+  return deliveredCount
 }
 
 function emitTimetableUpdate({ action, classId = '', status = '', teacherIds = [], includeStudents = false } = {}) {
@@ -236,7 +303,7 @@ function emitTimetableUpdate({ action, classId = '', status = '', teacherIds = [
   }
 
   if (!cleanClassId && action === 'config_updated') {
-    rooms.push('role:teacher', 'role:student')
+    rooms.push('role:hod', 'role:teacher', 'role:student')
   }
 
   return emitToRooms(rooms, 'timetable:updated', {
@@ -251,6 +318,7 @@ module.exports = {
   authenticateSocketUser,
   closeSocket,
   dedupeStrings,
+  emitScopedAnnouncement,
   emitTimetableUpdate,
   emitToRole,
   emitToRooms,
@@ -262,4 +330,5 @@ module.exports = {
   getIO,
   initSocket,
   resolveSocketRooms,
+  shouldSocketReceiveAnnouncement,
 }

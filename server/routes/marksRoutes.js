@@ -5,7 +5,7 @@ const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
-const canManageMarks = [protect, authorizeRoles('teacher', 'superadmin')]
+const canManageMarks = [protect, authorizeRoles('teacher', 'hod', 'superadmin')]
 
 const componentArrayValidation = body('components')
   .isArray({ min: 1, max: 30 })

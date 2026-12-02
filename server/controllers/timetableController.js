@@ -14,6 +14,7 @@ const {
   getActiveSuperadminIds,
 } = require('../utils/notifications')
 const { emitTimetableUpdate, emitToRole } = require('../socket')
+const { FACULTY_ROLES, getDeptId, isHodRole } = require('../utils/roles')
 const {
   buildDayTimeline,
   buildPeriodSlots,
@@ -505,7 +506,11 @@ async function getClassTimetableData(req, res, next) {
       return res.status(404).json({ message: 'Class not found.' })
     }
 
-    if (req.user.role === 'teacher') {
+    if (isHodRole(req.user.role)) {
+      if (getId(classRecord.department) !== getDeptId(req.user)) {
+        return res.status(403).json({ message: 'You can only access class timetables in your department.' })
+      }
+    } else if (req.user.role === 'teacher') {
       const hasAccess =
         String(classRecord.advisor) === String(req.user._id) ||
         await Subject.exists({ class: classRecord._id, teacher: req.user._id })
@@ -583,7 +588,7 @@ async function buildSchedulingContext(targetClasses) {
       { $match: { class: { $in: targetClassIds }, role: 'student', isActive: true } },
       { $group: { _id: '$class', count: { $sum: 1 } } },
     ]),
-    User.find({ role: 'teacher', isActive: true })
+    User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
       .select('name email availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods'),
   ])
 
@@ -616,9 +621,24 @@ async function buildSchedulingContext(targetClasses) {
 async function validateTimetableData(req, res, next) {
   try {
     const { classId, classIds, departmentId } = req.body
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (departmentId && String(departmentId) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only validate timetables in your department.' })
+      }
+    }
     const targetClasses = await resolveTargetClasses({ classId, classIds, departmentId })
     if (targetClasses.length === 0) {
       return res.status(404).json({ message: 'No matching classes found to validate.' })
+    }
+    if (
+      isHodRole(req.user.role) &&
+      targetClasses.some((item) => getId(item.department) !== getDeptId(req.user))
+    ) {
+      return res.status(403).json({ message: 'You can only validate timetables in your department.' })
     }
 
     const configuration = await getDefaultConfiguration()
@@ -981,7 +1001,7 @@ async function updateClassTimetableStatus(req, res, next) {
           User.countDocuments({ class: req.params.classId, role: 'student', isActive: true }),
           Room.find({}).lean(),
           Subject.find({ class: req.params.classId }).lean(),
-          User.find({ role: 'teacher', isActive: true })
+          User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
             .select('name email availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
             .lean(),
         ])
@@ -1074,12 +1094,16 @@ async function listClassTimetable(req, res, next) {
       return res.status(400).json({ message: 'Class ID is invalid.' })
     }
 
-    const classRecord = await Class.findById(req.params.classId).select('advisor')
+    const classRecord = await Class.findById(req.params.classId).select('advisor department')
     if (!classRecord) {
       return res.status(404).json({ message: 'Class not found.' })
     }
 
-    if (req.user.role === 'teacher') {
+    if (isHodRole(req.user.role)) {
+      if (getId(classRecord.department) !== getDeptId(req.user)) {
+        return res.status(403).json({ message: 'You can only access class timetables in your department.' })
+      }
+    } else if (req.user.role === 'teacher') {
       const hasAccess =
         String(classRecord.advisor) === String(req.user._id) ||
         await Subject.exists({ class: classRecord._id, teacher: req.user._id })
@@ -1118,11 +1142,16 @@ async function listFacultyTimetable(req, res, next) {
       return res.status(400).json({ message: 'Faculty ID is invalid.' })
     }
 
-    if (
-      req.user.role !== 'superadmin' &&
-      (req.user.role !== 'teacher' || String(req.user._id) !== req.params.facultyId)
-    ) {
+    if (req.user.role === 'teacher' && String(req.user._id) !== req.params.facultyId) {
       return res.status(403).json({ message: 'You can only view your own timetable.' })
+    }
+    if (isHodRole(req.user.role) && String(req.user._id) !== req.params.facultyId) {
+      const targetFaculty = await User.findById(req.params.facultyId).select('department role')
+      if (!targetFaculty || getId(targetFaculty.department) !== getDeptId(req.user)) {
+        return res.status(403).json({ message: 'You can only view faculty timetables in your department.' })
+      }
+    } else if (req.user.role === 'student') {
+      return res.status(403).json({ message: 'You do not have permission.' })
     }
 
     const filter = { teacherId: req.params.facultyId }
@@ -1235,7 +1264,7 @@ async function revalidateTimetables(req, res, next) {
       Timetable.find({ status: { $in: ['draft', 'published'] } }).lean(),
       Room.find({}).lean(),
       Subject.find({ class: { $in: targetClassIds } }).lean(),
-      User.find({ role: 'teacher', isActive: true })
+      User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
         .select('name email availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
         .lean(),
       User.aggregate([
@@ -1327,7 +1356,11 @@ async function ensureClassVersionAccess(req, classId) {
   if (!classRecord) {
     return { status: 404, message: 'Class not found.' }
   }
-  if (req.user.role === 'teacher') {
+  if (isHodRole(req.user.role)) {
+    if (getId(classRecord.department) !== getDeptId(req.user)) {
+      return { status: 403, message: 'You can only access timetable versions in your department.' }
+    }
+  } else if (req.user.role === 'teacher') {
     const hasAccess =
       String(classRecord.advisor) === String(req.user._id) ||
       await Subject.exists({ class: classRecord._id, teacher: req.user._id })
@@ -1429,7 +1462,7 @@ async function restoreClassVersion(req, res, next) {
         User.countDocuments({ class: classId, role: 'student', isActive: true }),
         Room.find({}).lean(),
         Subject.find({ class: classId }).lean(),
-        User.find({ role: 'teacher', isActive: true })
+        User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
           .select('name email availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
           .lean(),
       ])

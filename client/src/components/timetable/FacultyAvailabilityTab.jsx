@@ -83,14 +83,22 @@ function FacultyAvailabilityTab({ user, configuration, dayTimeline = [], departm
         setLeaves(leavesRes.data.leaves || [])
 
         if (loadedFaculty.length > 0) {
-          const defaultTeacher = loadedFaculty[0]
+          const defaultTeacher =
+            (isAdmin
+              ? loadedFaculty[0]
+              : loadedFaculty.find((item) => String(item._id) === String(user.id))) ||
+            loadedFaculty[0]
           setSelectedTeacherId((currentId) => {
+            if (!isAdmin) return defaultTeacher._id
             const match = loadedFaculty.find((item) => item._id === currentId)
             return match ? match._id : defaultTeacher._id
           })
           setAvailabilityForm((cur) => {
-            const matched = loadedFaculty.find((item) => item._id === cur._teacherId)
-            if (matched) return cur
+            const matched = isAdmin
+              ? loadedFaculty.find((item) => item._id === cur._teacherId)
+              : defaultTeacher
+            if (matched && isAdmin) return cur
+            if (matched && String(cur._teacherId) === String(matched._id)) return cur
             return {
               _teacherId: defaultTeacher._id,
               availability: defaultTeacher.availability || [],
@@ -128,7 +136,7 @@ function FacultyAvailabilityTab({ user, configuration, dayTimeline = [], departm
     return () => {
       active = false
     }
-  }, [isAdmin, deptFilter, reloadKey])
+  }, [isAdmin, deptFilter, reloadKey, user.id])
 
   useSocketEvent('faculty:availability-updated', () => {
     setReloadKey((k) => k + 1)
@@ -583,7 +591,7 @@ function FacultyAvailabilityTab({ user, configuration, dayTimeline = [], departm
                         Review / Assign Substitute
                       </Button>
                     )}
-                    {((isAdmin) || leave.status === 'pending') && (
+                    {(isAdmin || (leave.status === 'pending' && (!leave.teacher || String(leave.teacher?._id || leave.teacher) === String(user.id)))) && (
                       <Button
                         variant="danger"
                         className="px-3 py-1 text-xs"

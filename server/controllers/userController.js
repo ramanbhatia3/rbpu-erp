@@ -10,8 +10,9 @@ const {
   synchronizeAllStudentPlacements,
   synchronizeStudentPlacement,
 } = require('../utils/studentPlacement')
+const { FACULTY_ROLES, getDeptId, isFacultyRole, isHodRole } = require('../utils/roles')
 
-const userFields = 'name email role department class program section rollNo startingYear isActive studentServices'
+const userFields = 'name email role department class program section rollNo startingYear isActive studentServices studentProfile'
 
 // Escape special regex characters before using user input in a MongoDB $regex search.
 function escapeSearchRegex(text) {
@@ -65,10 +66,27 @@ async function listUsers(req, res, next) {
       await synchronizeAllStudentPlacements()
     }
 
-    const filter = { role: { $in: ['teacher', 'student'] } }
+    const filter = { role: { $in: ['hod', 'teacher', 'student'] } }
 
-    if (req.query.role) filter.role = req.query.role
-    if (req.query.department) filter.department = req.query.department
+    if (req.query.role === 'faculty') {
+      filter.role = { $in: FACULTY_ROLES }
+    } else if (req.query.role) {
+      filter.role = req.query.role
+    }
+
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view users within your department.' })
+      }
+      filter.department = hodDeptId
+    } else if (req.query.department) {
+      filter.department = req.query.department
+    }
+
     if (req.query.class) filter.class = req.query.class
     if (req.query.active === 'true') filter.isActive = true
     if (req.query.active === 'false') filter.isActive = false
@@ -95,11 +113,22 @@ async function listUsers(req, res, next) {
 
 async function listTeachers(req, res, next) {
   try {
-    const filter = { role: 'teacher', isActive: true }
-    if (req.query.department) filter.department = req.query.department
+    const filter = { role: { $in: FACULTY_ROLES }, isActive: true }
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view teachers in your department.' })
+      }
+      filter.department = hodDeptId
+    } else if (req.query.department) {
+      filter.department = req.query.department
+    }
 
     const teachers = await User.find(filter)
-      .select('name email department')
+      .select('name email role department')
       .sort({ name: 1 })
 
     return res.json({ teachers })
@@ -122,8 +151,8 @@ async function createUser(req, res, next) {
       password,
     } = req.body
 
-    if (!['teacher', 'student'].includes(role)) {
-      return res.status(400).json({ message: 'Only teacher and student accounts can be created here.' })
+    if (!['hod', 'teacher', 'student'].includes(role)) {
+      return res.status(400).json({ message: 'Only HOD, teacher, and student accounts can be created here.' })
     }
 
     const relationError = await validateDepartmentAndClass({
@@ -177,12 +206,12 @@ async function createUser(req, res, next) {
 async function updateUser(req, res, next) {
   try {
     const user = await User.findById(req.params.id)
-    if (!user || !['teacher', 'student'].includes(user.role)) {
+    if (!user || !['hod', 'teacher', 'student'].includes(user.role)) {
       return res.status(404).json({ message: 'Managed user not found.' })
     }
 
     if (
-      user.role === 'teacher' &&
+      isFacultyRole(user.role) &&
       ['class', 'section', 'rollNo', 'startingYear'].some(
         (field) => req.body[field] !== undefined,
       )
@@ -204,13 +233,16 @@ async function updateUser(req, res, next) {
     ]) {
       if (req.body[field] !== undefined) updates[field] = req.body[field]
     }
+    if (req.body.role !== undefined && isFacultyRole(user.role) && isFacultyRole(req.body.role)) {
+      updates.role = req.body.role
+    }
 
-    const role = user.role
+    const role = updates.role || user.role
     const department = updates.department || user.department
     const classId = role === 'student' ? updates.class || user.class : undefined
 
     if (
-      role === 'teacher' &&
+      isFacultyRole(role) &&
       updates.department &&
       String(updates.department) !== String(user.department) &&
       (await Class.exists({ advisor: user._id }))
@@ -245,6 +277,9 @@ async function updateUser(req, res, next) {
     Object.assign(user, updates)
     if (role === 'student') await synchronizeStudentPlacement(user)
     await user.save()
+    if (updates.role === 'teacher') {
+      await Department.updateMany({ hod: user._id }, { $unset: { hod: 1 } })
+    }
     await user.populate([
       { path: 'department', select: 'name code' },
       { path: 'class', select: 'name semester academicYear' },
@@ -259,12 +294,12 @@ async function updateUser(req, res, next) {
 async function setUserStatus(req, res, next) {
   try {
     const user = await User.findById(req.params.id)
-    if (!user || !['teacher', 'student'].includes(user.role)) {
+    if (!user || !['hod', 'teacher', 'student'].includes(user.role)) {
       return res.status(404).json({ message: 'Managed user not found.' })
     }
 
     if (
-      user.role === 'teacher' &&
+      isFacultyRole(user.role) &&
       !req.body.isActive &&
       (await Class.exists({ advisor: user._id }))
     ) {
@@ -288,7 +323,7 @@ async function setUserStatus(req, res, next) {
 async function setUserPassword(req, res, next) {
   try {
     const user = await User.findById(req.params.id)
-    if (!user || !['teacher', 'student'].includes(user.role)) {
+    if (!user || !['hod', 'teacher', 'student'].includes(user.role)) {
       return res.status(404).json({ message: 'Managed user not found.' })
     }
 
@@ -543,14 +578,14 @@ async function assignClassAdvisor(req, res, next) {
     if (advisor) {
       const teacher = await User.findOne({
         _id: advisor,
-        role: 'teacher',
+        role: { $in: FACULTY_ROLES },
         department: classRecord.department,
         isActive: true,
       })
 
       if (!teacher) {
         return res.status(400).json({
-          message: "Choose an active teacher from this class's department.",
+          message: "Choose an active faculty member from this class's department.",
         })
       }
     }

@@ -5,8 +5,8 @@ const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
-const canRead = [protect, authorizeRoles('superadmin', 'teacher')]
-const canPost = [protect, authorizeRoles('superadmin')]
+const canRead = [protect, authorizeRoles('superadmin', 'hod', 'teacher', 'student')]
+const canPost = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
 
 router.get(
   '/',
@@ -36,15 +36,23 @@ router.post(
     .withMessage('Message must be 5000 characters or fewer.'),
   body('visibility')
     .isIn(['university', 'department', 'class'])
-    .withMessage('Select a valid announcement visibility.'),
+    .withMessage('Select a valid announcement scope.'),
   body('department')
-    .if(body('visibility').equals('department'))
+    .optional({ values: 'falsy' })
     .isMongoId()
     .withMessage('Select a valid department.'),
   body('class')
     .if(body('visibility').equals('class'))
     .isMongoId()
     .withMessage('Select a valid class.'),
+  body('targetRoles')
+    .optional()
+    .isArray({ min: 1 })
+    .withMessage('Select at least one target audience role.'),
+  body('targetRoles.*')
+    .optional()
+    .isIn(['hod', 'teacher', 'student'])
+    .withMessage('Invalid target role specified.'),
   checkValidation,
   announcementController.createAnnouncement,
 )

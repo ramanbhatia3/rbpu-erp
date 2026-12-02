@@ -5,7 +5,7 @@ const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
 
 const router = express.Router()
-const canRead = [protect, authorizeRoles('superadmin', 'teacher')]
+const canRead = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
 const superadminOnly = [protect, authorizeRoles('superadmin')]
 
 const departmentValidation = body('department')

@@ -1,5 +1,6 @@
 const dashboardRoles = [
   'superadmin',
+  'hod',
   'teacher',
   'student',
 ]

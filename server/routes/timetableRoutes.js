@@ -6,7 +6,7 @@ const checkValidation = require('../utils/authValidation')
 const { ROOM_TYPE_ENUM, normalizeRoomType } = require('../utils/roomTypes')
 
 const router = express.Router()
-const canRead = [protect, authorizeRoles('superadmin', 'teacher')]
+const canRead = [protect, authorizeRoles('superadmin', 'hod', 'teacher')]
 const superadminOnly = [protect, authorizeRoles('superadmin')]
 
 router.get('/config', ...canRead, timetableController.getConfiguration)
@@ -76,7 +76,7 @@ router.delete(
 router.get(
   '/classes/:classId/data',
   protect,
-  authorizeRoles('superadmin', 'teacher', 'student'),
+  authorizeRoles('superadmin', 'hod', 'teacher', 'student'),
   param('classId').isMongoId().withMessage('Class ID is invalid.'),
   checkValidation,
   timetableController.getClassTimetableData,
@@ -85,7 +85,7 @@ router.get(
 router.get(
   '/classes/:classId',
   protect,
-  authorizeRoles('superadmin', 'teacher', 'student'),
+  authorizeRoles('superadmin', 'hod', 'teacher', 'student'),
   param('classId').isMongoId().withMessage('Class ID is invalid.'),
   checkValidation,
   timetableController.listClassTimetable,

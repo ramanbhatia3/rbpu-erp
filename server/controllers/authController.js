@@ -3,6 +3,7 @@ const User = require('../models/User')
 const Class = require('../models/Class')
 const { getStudentAcademicProgress } = require('../utils/studentAcademic')
 const { synchronizeStudentPlacement } = require('../utils/studentPlacement')
+const { isFacultyRole } = require('../utils/roles')
 
 async function getUserInfo(user) {
   if (user.role === 'student') {
@@ -10,7 +11,7 @@ async function getUserInfo(user) {
   }
 
   const isClassAdvisor =
-    user.role === 'teacher' &&
+    isFacultyRole(user.role) &&
     Boolean(await Class.exists({ advisor: user._id }))
 
   return {

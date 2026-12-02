@@ -19,6 +19,7 @@ import AnnouncementsPage from './AnnouncementsPage'
 import EventsPage from './EventsPage'
 import TimetablePage from './TimetablePage'
 import SyllabusPage from './SyllabusPage'
+import HodDashboard from './dashboards/HodDashboard'
 import StudentDashboard from './dashboards/StudentDashboard'
 import SuperAdminDashboard from './dashboards/SuperAdminDashboard'
 import TeacherDashboard from './dashboards/TeacherDashboard'
@@ -26,6 +27,7 @@ import { getDashboardPath, getDashboardRole } from '../utils/dashboardPath'
 
 const dashboards = {
   superadmin: SuperAdminDashboard,
+  hod: HodDashboard,
   teacher: TeacherDashboard,
   student: StudentDashboard,
 }
@@ -48,16 +50,16 @@ function DashboardPage() {
       location.pathname.startsWith('/dashboard/superadmin/departments/')
     )
   const isTeachersPage =
-    dashboardRole === 'superadmin' &&
+    ['superadmin', 'hod'].includes(dashboardRole) &&
     (
-      location.pathname === '/dashboard/superadmin/teachers' ||
-      location.pathname.startsWith('/dashboard/superadmin/teachers/')
+      location.pathname === `/dashboard/${dashboardRole}/teachers` ||
+      location.pathname.startsWith(`/dashboard/${dashboardRole}/teachers/`)
     )
   const isStudentsPage =
-    dashboardRole === 'superadmin' &&
+    ['superadmin', 'hod'].includes(dashboardRole) &&
     (
-      location.pathname === '/dashboard/superadmin/students' ||
-      location.pathname.startsWith('/dashboard/superadmin/students/')
+      location.pathname === `/dashboard/${dashboardRole}/students` ||
+      location.pathname.startsWith(`/dashboard/${dashboardRole}/students/`)
     )
   const isFeesHostelPage =
     dashboardRole === 'superadmin' &&
@@ -71,8 +73,8 @@ function DashboardPage() {
     dashboardRole === 'superadmin' &&
     location.pathname === '/dashboard/superadmin/settings'
   const isTeacherAttendancePage =
-    dashboardRole === 'teacher' &&
-    location.pathname === '/dashboard/teacher/attendance'
+    ['teacher', 'hod'].includes(dashboardRole) &&
+    location.pathname === `/dashboard/${dashboardRole}/attendance`
   const isStudentAttendancePage =
     dashboardRole === 'student' &&
     location.pathname === '/dashboard/student/attendance'
@@ -86,37 +88,60 @@ function DashboardPage() {
     dashboardRole === 'student' &&
     location.pathname === '/dashboard/student/hostel'
   const isTeacherMarksPage =
-    dashboardRole === 'teacher' &&
-    location.pathname === '/dashboard/teacher/marks'
+    ['teacher', 'hod'].includes(dashboardRole) &&
+    location.pathname === `/dashboard/${dashboardRole}/marks`
   const isAnnouncementsPage =
     location.pathname === `/dashboard/${dashboardRole}/announcements`
   const isEventsPage =
+    ['superadmin', 'hod', 'teacher'].includes(dashboardRole) &&
     location.pathname === `/dashboard/${dashboardRole}/events`
   const isTimetablePage =
     location.pathname === `/dashboard/${dashboardRole}/timetable`
   const isSyllabusPage =
-    ['superadmin', 'teacher', 'student'].includes(dashboardRole) &&
+    ['superadmin', 'hod', 'teacher', 'student'].includes(dashboardRole) &&
     location.pathname === `/dashboard/${dashboardRole}/syllabus`
   const isAdminPage =
     dashboardRole === 'superadmin' &&
     [isDepartmentsPage, isTeachersPage, isStudentsPage, isFeesHostelPage, isAdminMarksPage, isClassesPage, isSubjectsPage, isSettingsPage, isSyllabusPage]
       .some(Boolean)
   const isRolePage =
-    dashboardRole === 'teacher'
-      ? [isClassesPage, isSubjectsPage, isSyllabusPage, isTimetablePage, isTeacherAttendancePage,
-          isTeacherMarksPage, isAnnouncementsPage, isEventsPage].some(Boolean)
-      : dashboardRole === 'student'
+    dashboardRole === 'hod'
+      ? [
+          isTeachersPage,
+          isStudentsPage,
+          isClassesPage,
+          isSubjectsPage,
+          isSyllabusPage,
+          isTimetablePage,
+          isTeacherAttendancePage,
+          isTeacherMarksPage,
+          isAnnouncementsPage,
+          isEventsPage,
+        ].some(Boolean)
+      : dashboardRole === 'teacher'
         ? [
-            isStudentAttendancePage,
+            isClassesPage,
+            isSubjectsPage,
             isSyllabusPage,
-            isStudentMarksPage,
             isTimetablePage,
-            isStudentFeesPage,
-            isStudentHostelPage,
+            isTeacherAttendancePage,
+            isTeacherMarksPage,
+            isAnnouncementsPage,
+            isEventsPage,
           ].some(Boolean)
-        : dashboardRole === 'superadmin'
-          ? [isAdminPage, isTimetablePage, isAnnouncementsPage, isEventsPage].some(Boolean)
-          : false
+        : dashboardRole === 'student'
+          ? [
+              isStudentAttendancePage,
+              isSyllabusPage,
+              isStudentMarksPage,
+              isTimetablePage,
+              isAnnouncementsPage,
+              isStudentFeesPage,
+              isStudentHostelPage,
+            ].some(Boolean)
+          : dashboardRole === 'superadmin'
+            ? [isAdminPage, isTimetablePage, isAnnouncementsPage, isEventsPage].some(Boolean)
+            : false
 
   if (
     location.pathname !== `/dashboard/${dashboardRole}` &&
@@ -133,8 +158,8 @@ function DashboardPage() {
     if (isEventsPage) return <EventsPage />
     if (isAnnouncementsPage) return <AnnouncementsPage />
     if (isDepartmentsPage) return <DepartmentsPage />
-    if (isTeachersPage) return <TeacherUsersPage />
-    if (isStudentsPage) return <StudentUsersPage />
+    if (isTeachersPage) return <TeacherUsersPage readOnly={dashboardRole === 'hod'} />
+    if (isStudentsPage) return <StudentUsersPage readOnly={dashboardRole === 'hod'} />
     if (isFeesHostelPage) return <FeesHostelPage />
     if (isAdminMarksPage) return <TeacherMarksPage isAdmin />
     if (isClassesPage) return <ClassesPage />

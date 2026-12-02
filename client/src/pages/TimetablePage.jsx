@@ -36,13 +36,170 @@ function getErrorData(error, fallback) {
   }
 }
 
+function FacultyScheduleSection({ facultyTimetable, workingDays, activeAgendaDay, setSelectedDay }) {
+  const entries = facultyTimetable || []
+  const uniqueClasses = new Set(entries.map((entry) => entry.classId?._id).filter(Boolean)).size
+  const labCount = entries.filter((entry) => entry.isLabBlock || entry.subjectId?.isLab).length
+
+  const facultyByDay = workingDays.map((day) => ({
+    day,
+    periods: entries
+      .filter((entry) => entry.day === day)
+      .sort((a, b) => a.period - b.period),
+  }))
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+        <StatCard label="Weekly Periods" value={entries.length} />
+        <StatCard label="Assigned Classes" value={uniqueClasses} />
+        <div className="col-span-2 sm:col-span-1">
+          <StatCard label="Lab Sessions" value={labCount} />
+        </div>
+      </div>
+
+      {facultyTimetable === null ? (
+        <Card>
+          <p className="text-sm text-red-700 dark:text-rose-400">
+            Unable to load your timetable. Refresh the page to try again.
+          </p>
+        </Card>
+      ) : entries.length ? (
+        <>
+          <div className="space-y-4 md:hidden">
+            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+              {facultyByDay.map(({ day, periods }) => (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => setSelectedDay(day)}
+                  className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+                    activeAgendaDay === day
+                      ? 'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-600'
+                      : 'border-slate-200 bg-white text-slate-600 dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#b5bcc9]'
+                  }`}
+                >
+                  {day.slice(0, 3)} ({periods.length})
+                </button>
+              ))}
+            </div>
+            <Card className="space-y-3">
+              <h2 className="text-base font-bold text-slate-900 dark:text-[#f1f3f6]">
+                {activeAgendaDay} Schedule
+              </h2>
+              {(() => {
+                const daySlots = facultyByDay.find((item) => item.day === activeAgendaDay)?.periods || []
+                return daySlots.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {daySlots.map((entry) => {
+                      const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
+                      return (
+                        <div
+                          key={entry._id}
+                          className={`rounded-xl border p-3.5 ${
+                            isLab
+                              ? 'border-amber-200 bg-amber-50/70 dark:border-amber-500/35 dark:bg-amber-500/10'
+                              : 'border-slate-200 bg-slate-50/70 dark:border-[#242730] dark:bg-[#101216]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                              Lecture {entry.period} · {entry.startTime} – {entry.endTime}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
+                              {isLab && <Badge color="yellow">Lab</Badge>}
+                            </div>
+                          </div>
+                          <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                            {entry.subjectId?.name ? `${entry.subjectId.name}${isLab ? '' : ' [L]'}` : '—'}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600 dark:text-[#b5bcc9]">
+                            {entry.classId ? formatClassLabel(entry.classId) : '—'}
+                            {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
+                            {' · '}
+                            {entry.roomId?.name || 'Room TBA'}
+                          </p>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="py-4 text-center text-sm text-slate-500 dark:text-[#8a919e]">
+                    No classes scheduled on {activeAgendaDay}.
+                  </p>
+                )
+              })()}
+            </Card>
+          </div>
+
+          <Card className="hidden overflow-x-auto md:block">
+            <table className="min-w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500 dark:border-[#242730] dark:text-[#8a919e]">
+                  <th className="px-3 py-3">Day</th>
+                  <th className="px-3 py-3">Period</th>
+                  <th className="px-3 py-3">Time</th>
+                  <th className="px-3 py-3">Class &amp; Dept</th>
+                  <th className="px-3 py-3">Subject</th>
+                  <th className="px-3 py-3">Room</th>
+                </tr>
+              </thead>
+              <tbody>
+                {facultyByDay.flatMap(({ day, periods }) =>
+                  periods.map((entry) => {
+                    const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
+                    return (
+                      <tr className="border-b border-slate-100 last:border-0 dark:border-[#1e2128]" key={entry._id}>
+                        <td className="px-3 py-3 font-semibold text-slate-800 dark:text-[#f1f3f6]">{day}</td>
+                        <td className="px-3 py-3 dark:text-[#d1d6e0]">Lecture {entry.period}</td>
+                        <td className="px-3 py-3 whitespace-nowrap dark:text-[#d1d6e0]">
+                          {entry.startTime} – {entry.endTime}
+                        </td>
+                        <td className="px-3 py-3 dark:text-[#d1d6e0]">
+                          {entry.classId ? formatClassLabel(entry.classId) : '—'}
+                          {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
+                        </td>
+                        <td className="px-3 py-3 dark:text-[#d1d6e0]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">
+                              {entry.subjectId?.name ? `${entry.subjectId.name}${isLab ? '' : ' [L]'}` : '—'}
+                            </span>
+                            {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
+                            {isLab && <Badge color="yellow">Lab</Badge>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 dark:text-[#d1d6e0]">{entry.roomId?.name || '—'}</td>
+                      </tr>
+                    )
+                  }),
+                )}
+              </tbody>
+            </table>
+          </Card>
+        </>
+      ) : (
+        <EmptyState
+          title="No published timetable periods yet"
+          message="Your assigned periods will appear here once the administrator publishes class timetables."
+        />
+      )}
+    </>
+  )
+}
+
 function TimetablePage() {
   const { user } = useAuth()
   const isTeacher = user.role === 'teacher'
+  const isHod = user.role === 'hod'
+  const isAdmin = user.role === 'superadmin'
   const [searchParams, setSearchParams] = useSearchParams()
   const urlTab = searchParams.get('tab')
+  const urlClassId = searchParams.get('class') || ''
   const teacherTab = urlTab === 'availability' ? 'availability' : 'schedule'
+  const hodTab = ['dept', 'versions', 'my-schedule', 'availability'].includes(urlTab) ? urlTab : 'dept'
   const adminTab = ['generator', 'versions', 'faculty'].includes(urlTab) ? urlTab : 'generator'
+  const activeTab = isHod ? hodTab : adminTab
 
   function selectTab(nextTab) {
     setSearchParams({ tab: nextTab }, { replace: true })
@@ -51,7 +208,7 @@ function TimetablePage() {
   const [departments, setDepartments] = useState([])
   const [classes, setClasses] = useState([])
   const [selectedDepartment, setSelectedDepartment] = useState('')
-  const [selectedClassId, setSelectedClassId] = useState('')
+  const [selectedClassId, setSelectedClassId] = useState(() => urlClassId)
   const [generationScope, setGenerationScope] = useState('single')
   const [classData, setClassData] = useState(null)
   const [config, setConfig] = useState(null)
@@ -84,7 +241,7 @@ function TimetablePage() {
   })
 
   useEffect(() => {
-    if (!isTeacher) return undefined
+    if (!isTeacher && !isHod) return undefined
     let active = true
 
     api.get(`/timetable/faculty/${user.id}`)
@@ -99,13 +256,13 @@ function TimetablePage() {
         toast.error(error.response?.data?.message || 'Unable to load timetable data.')
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && isTeacher) setLoading(false)
       })
 
     return () => {
       active = false
     }
-  }, [isTeacher, user.id, facultyReloadKey])
+  }, [isTeacher, isHod, user.id, facultyReloadKey])
 
   useEffect(() => {
     if (isTeacher) return undefined
@@ -140,11 +297,10 @@ function TimetablePage() {
   }, [isTeacher])
 
   useSocketEvent('timetable:updated', (payload) => {
-    if (isTeacher) {
+    if (isTeacher || isHod) {
       setFacultyReloadKey((k) => k + 1)
-      return
     }
-    if (!saving && (!payload?.classId || payload.classId === selectedClassId)) {
+    if (!isTeacher && !saving && (!payload?.classId || payload.classId === selectedClassId)) {
       setReloadKey((k) => k + 1)
     }
   })
@@ -165,7 +321,10 @@ function TimetablePage() {
         const loadedClasses = response.data.classes || []
         setClasses(loadedClasses)
         if (loadedClasses[0]) {
-          setSelectedClassId(loadedClasses[0]._id)
+          setSelectedClassId((cur) => {
+            if (cur && loadedClasses.some((item) => item._id === cur)) return cur
+            return loadedClasses[0]._id
+          })
         } else {
           setSelectedClassId('')
           setClassData(null)
@@ -410,16 +569,6 @@ function TimetablePage() {
 
   if (isTeacher) {
     const entries = facultyTimetable || []
-    const uniqueClasses = new Set(entries.map((entry) => entry.classId?._id).filter(Boolean)).size
-    const labCount = entries.filter((entry) => entry.isLabBlock || entry.subjectId?.isLab).length
-
-    const facultyByDay = workingDays.map((day) => ({
-      day,
-      periods: entries
-        .filter((entry) => entry.day === day)
-        .sort((a, b) => a.period - b.period),
-    }))
-
     return (
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -455,144 +604,12 @@ function TimetablePage() {
         {teacherTab === 'availability' ? (
           <FacultyAvailabilityTab user={user} configuration={config} dayTimeline={facultyDayTimeline} />
         ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-              <StatCard label="Weekly Periods" value={entries.length} />
-              <StatCard label="Assigned Classes" value={uniqueClasses} />
-              <div className="col-span-2 sm:col-span-1">
-                <StatCard label="Lab Sessions" value={labCount} />
-              </div>
-            </div>
-
-            {facultyTimetable === null ? (
-              <Card>
-                <p className="text-sm text-red-700 dark:text-rose-400">
-                  Unable to load your timetable. Refresh the page to try again.
-                </p>
-              </Card>
-            ) : entries.length ? (
-              <>
-                {/* Mobile / small-tablet day-grouped cards */}
-                <div className="space-y-4 md:hidden">
-                  <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-                    {facultyByDay.map(({ day, periods }) => (
-                      <button
-                        key={day}
-                        type="button"
-                        onClick={() => setSelectedDay(day)}
-                        className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
-                          activeAgendaDay === day
-                            ? 'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-600'
-                            : 'border-slate-200 bg-white text-slate-600 dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#b5bcc9]'
-                        }`}
-                      >
-                        {day.slice(0, 3)} ({periods.length})
-                      </button>
-                    ))}
-                  </div>
-                  <Card className="space-y-3">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-[#f1f3f6]">
-                      {activeAgendaDay} Schedule
-                    </h2>
-                    {(() => {
-                      const daySlots = facultyByDay.find((item) => item.day === activeAgendaDay)?.periods || []
-                      return daySlots.length > 0 ? (
-                        <div className="space-y-2.5">
-                          {daySlots.map((entry) => {
-                            const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
-                            return (
-                              <div
-                                key={entry._id}
-                                className={`rounded-xl border p-3.5 ${
-                                  isLab
-                                    ? 'border-amber-200 bg-amber-50/70 dark:border-amber-500/35 dark:bg-amber-500/10'
-                                    : 'border-slate-200 bg-slate-50/70 dark:border-[#242730] dark:bg-[#101216]'
-                                }`}
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-xs font-bold uppercase tracking-wide text-blue-700 dark:text-blue-400">
-                                    Lecture {entry.period} · {entry.startTime} – {entry.endTime}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
-                                    {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
-                                    {isLab && <Badge color="yellow">Lab</Badge>}
-                                  </div>
-                                </div>
-                                <p className="mt-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                                  {entry.subjectId?.name ? `${entry.subjectId.name}${isLab ? '' : ' [L]'}` : '—'}
-                                </p>
-                                <p className="mt-1 text-xs text-slate-600 dark:text-[#b5bcc9]">
-                                  {entry.classId ? formatClassLabel(entry.classId) : '—'}
-                                  {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
-                                  {' · '}
-                                  {entry.roomId?.name || 'Room TBA'}
-                                </p>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <p className="py-4 text-center text-sm text-slate-500 dark:text-[#8a919e]">
-                          No classes scheduled on {activeAgendaDay}.
-                        </p>
-                      )
-                    })()}
-                  </Card>
-                </div>
-
-                {/* Tablet / Laptop / Desktop table */}
-                <Card className="hidden overflow-x-auto md:block">
-                  <table className="min-w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-xs font-bold uppercase tracking-wide text-slate-500 dark:border-[#242730] dark:text-[#8a919e]">
-                        <th className="px-3 py-3">Day</th>
-                        <th className="px-3 py-3">Period</th>
-                        <th className="px-3 py-3">Time</th>
-                        <th className="px-3 py-3">Class &amp; Dept</th>
-                        <th className="px-3 py-3">Subject</th>
-                        <th className="px-3 py-3">Room</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {facultyByDay.flatMap(({ day, periods }) =>
-                        periods.map((entry) => {
-                          const isLab = Boolean(entry.isLabBlock || entry.subjectId?.isLab)
-                          return (
-                            <tr className="border-b border-slate-100 last:border-0 dark:border-[#1e2128]" key={entry._id}>
-                              <td className="px-3 py-3 font-semibold text-slate-800 dark:text-[#f1f3f6]">{day}</td>
-                              <td className="px-3 py-3 dark:text-[#d1d6e0]">Lecture {entry.period}</td>
-                              <td className="px-3 py-3 whitespace-nowrap dark:text-[#d1d6e0]">
-                                {entry.startTime} – {entry.endTime}
-                              </td>
-                              <td className="px-3 py-3 dark:text-[#d1d6e0]">
-                                {entry.classId ? formatClassLabel(entry.classId) : '—'}
-                                {entry.classId?.department?.code ? ` (${entry.classId.department.code})` : ''}
-                              </td>
-                              <td className="px-3 py-3 dark:text-[#d1d6e0]">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-medium">
-                                    {entry.subjectId?.name ? `${entry.subjectId.name}${isLab ? '' : ' [L]'}` : '—'}
-                                  </span>
-                                  {entry.subjectId?.code && <Badge color="blue">{entry.subjectId.code}</Badge>}
-                                  {isLab && <Badge color="yellow">Lab</Badge>}
-                                </div>
-                              </td>
-                              <td className="px-3 py-3 dark:text-[#d1d6e0]">{entry.roomId?.name || '—'}</td>
-                            </tr>
-                          )
-                        }),
-                      )}
-                    </tbody>
-                  </table>
-                </Card>
-              </>
-            ) : (
-              <EmptyState
-                title="No published timetable periods yet"
-                message="Your assigned periods will appear here once the administrator publishes class timetables."
-              />
-            )}
-          </>
+          <FacultyScheduleSection
+            facultyTimetable={facultyTimetable}
+            workingDays={workingDays}
+            activeAgendaDay={activeAgendaDay}
+            setSelectedDay={setSelectedDay}
+          />
         )}
       </div>
     )
@@ -602,19 +619,24 @@ function TimetablePage() {
   const statusBadge = statusBadgeMap[timetableStatus] || statusBadgeMap.none
   const existingEntries = classData?.existingTimetable || []
   const periodTemplates = timeline.filter((item) => item.kind === 'period')
+  const showClassSchedule = (isAdmin && activeTab === 'generator') || (isHod && activeTab === 'dept')
+  const selectedDeptObj = departments.find((dept) => dept._id === selectedDepartment)
+  const SlotWrapper = isAdmin ? 'button' : 'div'
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">
-            Timetable Management &amp; Generator
+            {isHod ? 'Department Timetables & Schedule' : 'Timetable Management & Generator'}
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-            Generate conflict-free schedules, manage faculty availability &amp; leaves, and compare or restore versions.
+            {isHod
+              ? 'View every class timetable and version history in your department alongside your teaching schedule and leaves.'
+              : 'Generate conflict-free schedules, manage faculty availability & leaves, and compare or restore versions.'}
           </p>
         </div>
-        {adminTab === 'generator' && (
+        {isAdmin && activeTab === 'generator' && (
           <div className="flex flex-wrap gap-2 print:hidden">
             <Button variant="secondary" onClick={handleValidate} disabled={!selectedDepartment || saving}>
               Validate
@@ -640,47 +662,109 @@ function TimetablePage() {
             )}
           </div>
         )}
+        {isHod &&
+          ((activeTab === 'dept' && existingEntries.length > 0) ||
+            (activeTab === 'my-schedule' && (facultyTimetable || []).length > 0)) && (
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <Button variant="secondary" onClick={() => window.print()}>
+                Print schedule
+              </Button>
+            </div>
+          )}
       </div>
 
       <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-200 pb-3 print:hidden dark:border-[#242730]">
-        <Button
-          className="shrink-0"
-          variant={adminTab === 'generator' ? 'primary' : 'secondary'}
-          onClick={() => selectTab('generator')}
-        >
-          Generator &amp; Schedule
-        </Button>
-        <Button
-          className="shrink-0"
-          variant={adminTab === 'versions' ? 'primary' : 'secondary'}
-          onClick={() => selectTab('versions')}
-        >
-          Version History &amp; Diff
-        </Button>
-        <Button
-          className="shrink-0"
-          variant={adminTab === 'faculty' ? 'primary' : 'secondary'}
-          onClick={() => selectTab('faculty')}
-        >
-          Faculty Availability &amp; Leaves
-        </Button>
+        {isAdmin ? (
+          <>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'generator' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('generator')}
+            >
+              Generator &amp; Schedule
+            </Button>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'versions' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('versions')}
+            >
+              Version History &amp; Diff
+            </Button>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'faculty' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('faculty')}
+            >
+              Faculty Availability &amp; Leaves
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'dept' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('dept')}
+            >
+              Department Class Schedules
+            </Button>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'versions' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('versions')}
+            >
+              Version History &amp; Diff
+            </Button>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'my-schedule' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('my-schedule')}
+            >
+              My Teaching Timetable
+            </Button>
+            <Button
+              className="shrink-0"
+              variant={activeTab === 'availability' ? 'primary' : 'secondary'}
+              onClick={() => selectTab('availability')}
+            >
+              My Availability &amp; Leaves
+            </Button>
+          </>
+        )}
       </div>
 
-      {adminTab === 'faculty' ? (
+      {isAdmin && activeTab === 'faculty' ? (
         <FacultyAvailabilityTab user={user} configuration={config} dayTimeline={timeline} departments={departments} />
+      ) : isHod && activeTab === 'availability' ? (
+        <FacultyAvailabilityTab user={user} configuration={config} dayTimeline={facultyDayTimeline} />
+      ) : isHod && activeTab === 'my-schedule' ? (
+        <FacultyScheduleSection
+          facultyTimetable={facultyTimetable}
+          workingDays={workingDays}
+          activeAgendaDay={activeAgendaDay}
+          setSelectedDay={setSelectedDay}
+        />
       ) : (
         <>
-          <Card className={`grid gap-4 print:hidden ${adminTab === 'generator' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
-            <Select
-              id="tt-dept"
-              label="Department"
-              value={selectedDepartment}
-              onChange={(event) => chooseDepartment(event.target.value)}
-              options={[
-                { value: '', label: 'Select department' },
-                ...departments.map((department) => ({ value: department._id, label: department.name })),
-              ]}
-            />
+          <Card className={`grid gap-4 print:hidden ${isAdmin && activeTab === 'generator' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+            {isAdmin ? (
+              <Select
+                id="tt-dept"
+                label="Department"
+                value={selectedDepartment}
+                onChange={(event) => chooseDepartment(event.target.value)}
+                options={[
+                  { value: '', label: 'Select department' },
+                  ...departments.map((department) => ({ value: department._id, label: department.name })),
+                ]}
+              />
+            ) : (
+              <div>
+                <p className="mb-1.5 text-sm font-medium text-slate-700 dark:text-[#b5bcc9]">Department</p>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-800 dark:border-[#242730] dark:bg-[#101216] dark:text-[#f1f3f6]">
+                  {selectedDeptObj ? `${selectedDeptObj.name} (${selectedDeptObj.code})` : 'My Department'}
+                </div>
+              </div>
+            )}
 
             <Select
               id="tt-class"
@@ -697,7 +781,7 @@ function TimetablePage() {
               ]}
             />
 
-            {adminTab === 'generator' && (
+            {isAdmin && activeTab === 'generator' && (
               <Select
                 id="tt-scope"
                 label="Generation scope"
@@ -711,16 +795,17 @@ function TimetablePage() {
             )}
           </Card>
 
-          {adminTab === 'versions' && (
+          {activeTab === 'versions' && (
             <TimetableVersionsTab
               key={selectedClassId}
               classId={selectedClassId}
               classLabel={classData?.class ? formatClassLabel(classData.class) : 'Selected class'}
+              readOnly={!isAdmin}
               onRestored={() => setReloadKey((key) => key + 1)}
             />
           )}
 
-          {adminTab === 'generator' && (
+          {showClassSchedule && (
             <>
               {feedback.errors.length > 0 && (
                 <Card className="border-red-200 bg-red-50/70 dark:border-rose-500/30 dark:bg-rose-950/20">
@@ -794,7 +879,7 @@ function TimetablePage() {
                     <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
                       {classData.summary?.rooms || 0}
                     </p>
-                    {classData.summary?.rooms === 0 ? (
+                    {classData.summary?.rooms === 0 && isAdmin ? (
                       <Link
                         className="mt-1 inline-block text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
                         to={`/dashboard/superadmin/departments/${selectedDepartment}`}
@@ -813,14 +898,16 @@ function TimetablePage() {
                   <p>
                     Settings, room availability, or teacher availability changed after this schedule was generated. Validate and republish, or regenerate.
                   </p>
-                  <Button
-                    variant="secondary"
-                    className="shrink-0"
-                    onClick={handleRevalidate}
-                    disabled={revalidating}
-                  >
-                    {revalidating ? 'Revalidating...' : 'Revalidate Schedule'}
-                  </Button>
+                  {isAdmin && (
+                    <Button
+                      variant="secondary"
+                      className="shrink-0"
+                      onClick={handleRevalidate}
+                      disabled={revalidating}
+                    >
+                      {revalidating ? 'Revalidating...' : 'Revalidate Schedule'}
+                    </Button>
+                  )}
                 </div>
               )}
 
@@ -830,7 +917,9 @@ function TimetablePage() {
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white">Weekly Timetable</h2>
               <p className="text-xs text-slate-500 dark:text-[#8a919e]">
-                Click any scheduled lecture cell to manually adjust day, period, room, or teacher.
+                {isAdmin
+                  ? 'Click any scheduled lecture cell to manually adjust day, period, room, or teacher.'
+                  : 'Published and draft weekly class timetable for this department section.'}
               </p>
             </div>
             <Badge color="green">{existingEntries.length} scheduled periods</Badge>
@@ -880,11 +969,11 @@ function TimetablePage() {
                       const isLab = !isLibrary && Boolean(entry?.isLabBlock || entry?.subjectId?.isLab)
                       if (entry && isLibrary) {
                         return (
-                          <button
+                          <SlotWrapper
                             key={`${activeAgendaDay}-p${slot.period}`}
-                            type="button"
-                            onClick={() => openEditSlot(entry)}
-                            className="w-full rounded-xl border border-rose-200/80 bg-rose-50/70 p-3.5 text-left transition hover:border-rose-300 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-[#f1f3f6]"
+                            type={isAdmin ? 'button' : undefined}
+                            onClick={isAdmin ? () => openEditSlot(entry) : undefined}
+                            className={`w-full rounded-xl border border-rose-200/80 bg-rose-50/70 p-3.5 text-left transition dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-[#f1f3f6] ${isAdmin ? 'hover:border-rose-300' : ''}`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300">
@@ -900,15 +989,15 @@ function TimetablePage() {
                             <p className="mt-0.5 text-xs text-slate-600 dark:text-[#b5bcc9]">
                               {entry.roomId?.name || 'Central Library'}
                             </p>
-                          </button>
+                          </SlotWrapper>
                         )
                       }
                       if (entry) {
                         return (
-                          <button
+                          <SlotWrapper
                             key={`${activeAgendaDay}-p${slot.period}`}
-                            type="button"
-                            onClick={() => openEditSlot(entry)}
+                            type={isAdmin ? 'button' : undefined}
+                            onClick={isAdmin ? () => openEditSlot(entry) : undefined}
                             className={`w-full rounded-xl border p-3.5 text-left transition ${
                               isLab
                                 ? 'border-amber-200 bg-amber-50 text-slate-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
@@ -935,7 +1024,7 @@ function TimetablePage() {
                             <p className="mt-0.5 text-xs text-slate-600 dark:text-[#b5bcc9]">
                               {entry.teacherId?.name || 'Teacher'} · {entry.roomId?.name || 'Room'}
                             </p>
-                          </button>
+                          </SlotWrapper>
                         )
                       }
                       return (
@@ -1019,10 +1108,10 @@ function TimetablePage() {
                             return (
                               <td key={`${day}-p${slot.period}`} className="pr-1.5">
                                 {entry && isLibrary ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditSlot(entry)}
-                                    className="flex min-h-16 w-full flex-col items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/70 p-2 text-center transition hover:border-rose-300 hover:shadow-sm xl:p-2.5 dark:border-rose-500/30 dark:bg-rose-500/10"
+                                  <SlotWrapper
+                                    type={isAdmin ? 'button' : undefined}
+                                    onClick={isAdmin ? () => openEditSlot(entry) : undefined}
+                                    className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/70 p-2 text-center transition xl:p-2.5 dark:border-rose-500/30 dark:bg-rose-500/10 ${isAdmin ? 'hover:border-rose-300 hover:shadow-sm' : ''}`}
                                   >
                                     <span className="font-bold tracking-wide text-rose-700 dark:text-rose-300">
                                       {entry.label || 'LIBRARY'}
@@ -1032,15 +1121,15 @@ function TimetablePage() {
                                         {entry.roomId.name}
                                       </span>
                                     )}
-                                  </button>
+                                  </SlotWrapper>
                                 ) : entry ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditSlot(entry)}
-                                    className={`min-h-16 w-full rounded-xl border p-2 text-left transition hover:shadow-sm xl:p-2.5 ${
+                                  <SlotWrapper
+                                    type={isAdmin ? 'button' : undefined}
+                                    onClick={isAdmin ? () => openEditSlot(entry) : undefined}
+                                    className={`min-h-16 w-full rounded-xl border p-2 text-left transition xl:p-2.5 ${
                                       isLab
-                                        ? 'border-amber-200 bg-amber-50 text-slate-800 hover:border-amber-400 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6]'
-                                        : 'border-blue-100 bg-blue-50 text-slate-800 hover:border-blue-400 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6]'
+                                        ? `border-amber-200 bg-amber-50 text-slate-800 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-[#f1f3f6] ${isAdmin ? 'hover:border-amber-400 hover:shadow-sm' : ''}`
+                                        : `border-blue-100 bg-blue-50 text-slate-800 dark:border-[#2b3548] dark:bg-[#131720] dark:text-[#f1f3f6] ${isAdmin ? 'hover:border-blue-400 hover:shadow-sm' : ''}`
                                     }`}
                                   >
                                     <div className="flex items-start justify-between gap-1">
@@ -1059,7 +1148,7 @@ function TimetablePage() {
                                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-[#8a919e]">
                                       {entry.roomId?.name || 'Room'}
                                     </p>
-                                  </button>
+                                  </SlotWrapper>
                                 ) : isTrailingOpen ? (
                                   <div className="min-h-16 rounded-xl border border-slate-100/80 bg-slate-50/30 p-2 dark:border-[#1c1f26] dark:bg-[#0e1014]/50" />
                                 ) : (
@@ -1080,7 +1169,11 @@ function TimetablePage() {
           ) : (
             <EmptyState
               title="No timetable generated yet"
-              message="Configure subjects and department rooms, then click Validate or Generate Timetable."
+              message={
+                isAdmin
+                  ? 'Configure subjects and department rooms, then click Validate or Generate Timetable.'
+                  : 'No timetable has been generated for this class yet.'
+              }
             />
           )}
 
@@ -1120,7 +1213,7 @@ function TimetablePage() {
       )}
 
       <Modal
-        isOpen={Boolean(editingEntry)}
+        isOpen={isAdmin && Boolean(editingEntry)}
         onClose={() => !savingEntry && setEditingEntry(null)}
         title={`Edit slot · ${
           editingEntry?.entryType === 'library' ? 'LIBRARY' : editingEntry?.subjectId?.name || ''
@@ -1257,7 +1350,7 @@ function TimetablePage() {
       </Modal>
 
       <ConfirmDialog
-        isOpen={overwriteDialogOpen}
+        isOpen={isAdmin && overwriteDialogOpen}
         onClose={() => !saving && setOverwriteDialogOpen(false)}
         onConfirm={() => runGenerate(true)}
         title="Overwrite published timetable?"

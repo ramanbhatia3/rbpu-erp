@@ -10,6 +10,7 @@ const TimetableConfiguration = require('../models/TimetableConfiguration')
 const { createNotificationsForUsers } = require('../utils/notifications')
 const { emitToRooms } = require('../socket')
 const { getCurrentAcademicYear } = require('../utils/academicYear')
+const { getDeptId, isFacultyRole, isHodRole } = require('../utils/roles')
 const {
   calculateSemesterLecturePlan,
   extractSyllabusWithOptionalAI,
@@ -392,7 +393,16 @@ async function listSyllabi(req, res, next) {
     if (req.query.department) filter.department = req.query.department
     if (req.query.class) filter.class = req.query.class
 
-    if (req.user.role === 'teacher') {
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view syllabi in your department.' })
+      }
+      filter.department = hodDeptId
+    } else if (req.user.role === 'teacher') {
       const [advisedClasses, taughtClasses] = await Promise.all([
         Class.find({ advisor: req.user._id }).distinct('_id'),
         Subject.find({ teacher: req.user._id }).distinct('class'),
@@ -429,7 +439,20 @@ async function getSyllabusProgress(req, res, next) {
     if (req.query.class) filter.class = req.query.class
     if (req.query.semester) filter.semester = Number(req.query.semester)
 
-    if (req.user.role === 'teacher') {
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view syllabus progress in your department.' })
+      }
+      filter.department = hodDeptId
+      if (req.query.mine === 'true') {
+        const teacherSubjects = await Subject.find({ teacher: req.user._id }).distinct('_id')
+        filter.subject = { $in: teacherSubjects }
+      }
+    } else if (req.user.role === 'teacher') {
       const teacherSubjects = await Subject.find({ teacher: req.user._id }).distinct('_id')
       filter.subject = { $in: teacherSubjects }
     } else if (req.user.role === 'student') {
@@ -675,7 +698,7 @@ async function logCompletedLecture(req, res, next) {
     }
 
     if (
-      req.user.role === 'teacher' &&
+      isFacultyRole(req.user.role) &&
       getId(subject.teacher) !== getId(req.user._id)
     ) {
       return res.status(403).json({
@@ -723,7 +746,18 @@ async function logCompletedLecture(req, res, next) {
 async function notifyBehindScheduleTeachers(req, res, next) {
   try {
     const filter = {}
-    if (req.body.department) filter.department = req.body.department
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.body.department && String(req.body.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only notify teachers in your department.' })
+      }
+      filter.department = hodDeptId
+    } else if (req.body.department) {
+      filter.department = req.body.department
+    }
     if (req.body.classId) filter.class = req.body.classId
 
     const [plans, ttConfig, allHolidays] = await Promise.all([

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import useAuth from '../context/useAuth'
 import useSocketEvent from '../hooks/useSocketEvent'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
@@ -94,6 +95,8 @@ function buildMarksFormValues(loadedMarks) {
 }
 
 function TeacherMarksPage({ isAdmin = false }) {
+  const { user } = useAuth()
+  const isHod = user?.role === 'hod'
   const [classes, setClasses] = useState([])
   const [subjects, setSubjects] = useState([])
   const [theoryComponents, setTheoryComponents] = useState(DEFAULT_THEORY_COMPONENTS)
@@ -112,6 +115,7 @@ function TeacherMarksPage({ isAdmin = false }) {
     key: '',
     marks: [],
     components: [],
+    canEdit: true,
     error: '',
   })
   const [values, setValues] = useState({})
@@ -175,6 +179,12 @@ function TeacherMarksPage({ isAdmin = false }) {
   const isLab = isLabSubjectItem(selectedSubject)
 
   const marksRequestKey = `${classId}:${selectedSubjectId}:${reloadKey}`
+  const subjectTeacherId = getId(selectedSubject?.teacher)
+  const canEditMarks = isAdmin || (
+    marksResult.key === marksRequestKey
+      ? marksResult.canEdit
+      : !isHod || !subjectTeacherId || subjectTeacherId === String(user?.id)
+  )
   const effectiveComponents = useMemo(() => {
     if (marksResult.key === marksRequestKey && marksResult.components.length > 0) {
       return marksResult.components
@@ -256,6 +266,7 @@ function TeacherMarksPage({ isAdmin = false }) {
           key: marksRequestKey,
           marks: loadedMarks,
           components: resolvedComponents,
+          canEdit: response.data.canEdit ?? true,
           error: '',
         })
         setValues(buildMarksFormValues(loadedMarks))
@@ -263,7 +274,7 @@ function TeacherMarksPage({ isAdmin = false }) {
       .catch((error) => {
         if (active) {
           const message = getErrorMessage(error, 'Unable to load marks.')
-          setMarksResult({ key: marksRequestKey, marks: [], components: [], error: message })
+          setMarksResult({ key: marksRequestKey, marks: [], components: [], canEdit: true, error: message })
           toast.error(message)
         }
       })
@@ -465,19 +476,27 @@ function TeacherMarksPage({ isAdmin = false }) {
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
             {isAdmin
               ? 'Admin marks management: select class, subject, and batch to enter or update whole number marks.'
-              : 'Enter whole numbers for any available components. Leave unmarked components blank.'}
+              : isHod
+                ? 'View department marks across all classes and enter or update marks for subjects you teach.'
+                : 'Enter whole numbers for any available components. Leave unmarked components blank.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            className="w-full sm:w-auto"
-            onClick={saveAll}
-            disabled={
-              savingAll || filteredStudents.length === 0 || rosterLoading || marksLoading
-            }
-          >
-            {savingAll ? 'Saving all marks...' : `Save all (${filteredStudents.length})`}
-          </Button>
+          {canEditMarks ? (
+            <Button
+              className="w-full sm:w-auto"
+              onClick={saveAll}
+              disabled={
+                savingAll || filteredStudents.length === 0 || rosterLoading || marksLoading
+              }
+            >
+              {savingAll ? 'Saving all marks...' : `Save all (${filteredStudents.length})`}
+            </Button>
+          ) : (
+            <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:bg-[#1e2128] dark:text-[#b5bcc9]">
+              View only (Department oversight)
+            </span>
+          )}
         </div>
       </div>
 
@@ -545,6 +564,14 @@ function TeacherMarksPage({ isAdmin = false }) {
             <span>
               Credits: <strong className="text-slate-800 dark:text-[#f1f3f6]">{selectedSubject.credits ?? (isLab ? 1 : 3)}</strong>
             </span>
+            {selectedSubject.teacher?.name && (
+              <>
+                <span>·</span>
+                <span>
+                  Teacher: <strong className="text-slate-800 dark:text-[#f1f3f6]">{selectedSubject.teacher.name}</strong>
+                </span>
+              </>
+            )}
             <span>·</span>
             <span>
               Evaluation Scheme: <strong className="text-slate-800 dark:text-[#f1f3f6]">
@@ -562,6 +589,12 @@ function TeacherMarksPage({ isAdmin = false }) {
               </>
             )}
           </div>
+        )}
+
+        {!canEditMarks && selectedSubject && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            Read-only oversight: this subject is taught by {selectedSubject.teacher?.name || 'another teacher'}. Edits are restricted to the assigned teacher or an administrator.
+          </p>
         )}
       </Card>
 
@@ -730,7 +763,8 @@ function TeacherMarksPage({ isAdmin = false }) {
                                 name={fieldKey}
                                 aria-label={`${component.name} marks for ${student.name}`}
                                 autoComplete="off"
-                                className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 xl:w-24 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
+                                className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 xl:w-24 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20 dark:disabled:bg-[#15171c] dark:disabled:text-[#8a919e]"
+                                disabled={!canEditMarks}
                                 inputMode="numeric"
                                 type="number"
                                 min="0"
@@ -755,17 +789,23 @@ function TeacherMarksPage({ isAdmin = false }) {
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
-                          <Button
-                            className="px-3 py-1.5"
-                            onClick={() => saveOne(studentId)}
-                            disabled={savingAll || savingStudentId === studentId}
-                          >
-                            {savingStudentId === studentId
-                              ? 'Saving...'
-                              : existingMark
-                                ? 'Update'
-                                : 'Save'}
-                          </Button>
+                          {canEditMarks ? (
+                            <Button
+                              className="px-3 py-1.5"
+                              onClick={() => saveOne(studentId)}
+                              disabled={savingAll || savingStudentId === studentId}
+                            >
+                              {savingStudentId === studentId
+                                ? 'Saving...'
+                                : existingMark
+                                  ? 'Update'
+                                  : 'Save'}
+                            </Button>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-400 dark:text-[#68707f]">
+                              View only
+                            </span>
+                          )}
                         </td>
                       </tr>
                     )

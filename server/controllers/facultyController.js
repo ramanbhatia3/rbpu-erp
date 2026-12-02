@@ -10,6 +10,7 @@ const {
   getMaxConsecutiveRun,
   isTeacherAvailableAtSlot,
 } = require('../utils/timetableScheduler')
+const { FACULTY_ROLES, getDeptId, isFacultyRole, isHodRole } = require('../utils/roles')
 
 function getId(value) {
   return String(value?._id || value || '')
@@ -17,16 +18,25 @@ function getId(value) {
 
 async function getFacultyAvailability(req, res, next) {
   try {
-    const filter = { role: 'teacher', isActive: true }
+    const filter = { role: { $in: FACULTY_ROLES }, isActive: true }
     if (req.user.role === 'teacher') {
       filter._id = req.user._id
+    } else if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view faculty availability in your department.' })
+      }
+      filter.department = hodDeptId
     } else if (req.query.department) {
       filter.department = req.query.department
     }
 
     const [faculty, timetableLoad, approvedLeaves] = await Promise.all([
       User.find(filter)
-        .select('name email department availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
+        .select('name email role department availability preferredSlots maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
         .populate('department', 'name code')
         .sort({ name: 1 }),
       Timetable.aggregate([
@@ -68,11 +78,11 @@ async function updateFacultyAvailability(req, res, next) {
       return res.status(400).json({ message: 'Teacher ID is invalid.' })
     }
 
-    if (req.user.role === 'teacher' && String(req.user._id) !== String(targetTeacherId)) {
+    if (isFacultyRole(req.user.role) && String(req.user._id) !== String(targetTeacherId)) {
       return res.status(403).json({ message: 'You can only update your own availability and preferences.' })
     }
 
-    const teacher = await User.findOne({ _id: targetTeacherId, role: 'teacher' })
+    const teacher = await User.findOne({ _id: targetTeacherId, role: { $in: FACULTY_ROLES } })
     if (!teacher) {
       return res.status(404).json({ message: 'Teacher not found.' })
     }
@@ -180,6 +190,24 @@ async function listLeaves(req, res, next) {
     const filter = {}
     if (req.user.role === 'teacher') {
       filter.teacher = req.user._id
+    } else if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      const deptFacultyIds = await User.find({
+        department: hodDeptId,
+        role: { $in: FACULTY_ROLES },
+      }).distinct('_id')
+      if (req.query.teacher) {
+        const isInDept = deptFacultyIds.some((id) => String(id) === String(req.query.teacher))
+        if (!isInDept) {
+          return res.status(403).json({ message: 'You can only view leave records for faculty in your department.' })
+        }
+        filter.teacher = req.query.teacher
+      } else {
+        filter.teacher = { $in: deptFacultyIds }
+      }
     } else if (req.query.teacher) {
       filter.teacher = req.query.teacher
     }
@@ -190,10 +218,10 @@ async function listLeaves(req, res, next) {
     const leaves = await TeacherLeave.find(filter)
       .populate({
         path: 'teacher',
-        select: 'name email department',
+        select: 'name email role department',
         populate: { path: 'department', select: 'name code' },
       })
-      .populate('substituteTeacher', 'name email')
+      .populate('substituteTeacher', 'name email role')
       .populate('reviewedBy', 'name')
       .sort({ startDate: -1, createdAt: -1 })
 
@@ -212,6 +240,13 @@ async function analyzeLeaveImpact(req, res, next) {
     if (req.user.role === 'teacher' && String(req.user._id) !== String(teacherId)) {
       return res.status(403).json({ message: 'You can only analyze your own leave schedule.' })
     }
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      const targetUser = await User.findOne({ _id: teacherId, role: { $in: FACULTY_ROLES } }).select('department')
+      if (!targetUser || getDeptId(targetUser) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only analyze leave schedules within your department.' })
+      }
+    }
 
     const { startDate, endDate } = req.query
     if (!startDate || !endDate || endDate < startDate) {
@@ -225,8 +260,8 @@ async function analyzeLeaveImpact(req, res, next) {
         .populate('subjectId', 'name code type department')
         .populate('roomId', 'name type')
         .lean(),
-      User.find({ role: 'teacher', isActive: true })
-        .select('name email department availability maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
+      User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
+        .select('name email role department availability maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
         .populate('department', 'name code')
         .lean(),
       TeacherLeave.find({
@@ -268,7 +303,7 @@ async function createLeave(req, res, next) {
       return res.status(400).json({ message: 'Leave end date must be on or after the start date.' })
     }
 
-    const teacher = await User.findOne({ _id: teacherId, role: 'teacher', isActive: true }).select('name department')
+    const teacher = await User.findOne({ _id: teacherId, role: { $in: FACULTY_ROLES }, isActive: true }).select('name department role')
     if (!teacher) {
       return res.status(404).json({ message: 'Active teacher not found.' })
     }
@@ -292,8 +327,8 @@ async function createLeave(req, res, next) {
         .populate('subjectId', 'name code type department')
         .populate('roomId', 'name type')
         .lean(),
-      User.find({ role: 'teacher', isActive: true })
-        .select('name email department availability maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
+      User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
+        .select('name email role department availability maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
         .lean(),
       TeacherLeave.find({
         status: 'approved',
@@ -341,12 +376,12 @@ async function createLeave(req, res, next) {
     })
 
     await leave.populate([
-      { path: 'teacher', select: 'name email department', populate: { path: 'department', select: 'name code' } },
-      { path: 'substituteTeacher', select: 'name email' },
+      { path: 'teacher', select: 'name email role department', populate: { path: 'department', select: 'name code' } },
+      { path: 'substituteTeacher', select: 'name email role' },
       { path: 'reviewedBy', select: 'name' },
     ])
 
-      if (req.user.role === 'teacher') {
+    if (isFacultyRole(req.user.role)) {
       const adminIds = await getActiveSuperadminIds()
       await createNotificationsForUsers({
         recipientIds: adminIds,
@@ -357,21 +392,27 @@ async function createLeave(req, res, next) {
         metadata: { leaveId: leave._id, teacherId },
       })
     } else {
+      const teacherLinkPath = teacher.role === 'hod'
+        ? '/dashboard/hod/timetable?tab=availability'
+        : '/dashboard/teacher/timetable?tab=availability'
       await createNotificationsForUsers({
         recipientIds: [teacherId],
         title: `Leave ${finalStatus}`,
         message: `Your leave from ${startDate} to ${endDate} was recorded as ${finalStatus}.`,
         category: 'leave',
-        linkPath: '/dashboard/teacher/timetable?tab=availability',
+        linkPath: teacherLinkPath,
         metadata: { leaveId: leave._id },
       })
       if (leave.substituteTeacher?._id) {
+        const subLinkPath = leave.substituteTeacher.role === 'hod'
+          ? '/dashboard/hod/timetable'
+          : '/dashboard/teacher/timetable'
         await createNotificationsForUsers({
           recipientIds: [leave.substituteTeacher._id],
           title: 'Substitute assignment',
           message: `You have been assigned to cover classes for ${teacher.name} (${startDate} to ${endDate}).`,
           category: 'leave',
-          linkPath: '/dashboard/teacher/timetable',
+          linkPath: subLinkPath,
           metadata: { leaveId: leave._id },
         })
       }
@@ -380,6 +421,7 @@ async function createLeave(req, res, next) {
     emitToRooms(
       [
         'role:superadmin',
+        ...(getId(teacher.department) ? [`department-hod:${getId(teacher.department)}`] : []),
         `user:${getId(teacherId)}`,
         ...(leave.substituteTeacher?._id ? [`user:${getId(leave.substituteTeacher._id)}`] : []),
       ],
@@ -409,7 +451,7 @@ async function reviewLeave(req, res, next) {
       return res.status(400).json({ message: 'Leave ID is invalid.' })
     }
 
-    const leave = await TeacherLeave.findById(leaveId).populate('teacher', 'name email')
+    const leave = await TeacherLeave.findById(leaveId).populate('teacher', 'name email role department')
     if (!leave) {
       return res.status(404).json({ message: 'Leave record not found.' })
     }
@@ -425,8 +467,8 @@ async function reviewLeave(req, res, next) {
           .populate('subjectId', 'name code type department')
           .populate('roomId', 'name type')
           .lean(),
-        User.find({ role: 'teacher', isActive: true })
-          .select('name email department availability maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
+        User.find({ role: { $in: FACULTY_ROLES }, isActive: true })
+          .select('name email role department availability maxLecturesPerDay maxLecturesPerWeek maxConsecutivePeriods')
           .lean(),
         TeacherLeave.find({
           _id: { $ne: leave._id },
@@ -473,8 +515,8 @@ async function reviewLeave(req, res, next) {
     await leave.save()
 
     await leave.populate([
-      { path: 'teacher', select: 'name email department', populate: { path: 'department', select: 'name code' } },
-      { path: 'substituteTeacher', select: 'name email' },
+      { path: 'teacher', select: 'name email role department', populate: { path: 'department', select: 'name code' } },
+      { path: 'substituteTeacher', select: 'name email role' },
       { path: 'reviewedBy', select: 'name' },
     ])
 
@@ -483,7 +525,9 @@ async function reviewLeave(req, res, next) {
       title: `Leave request ${status}`,
       message: `Your leave (${leave.startDate} to ${leave.endDate}) was ${status}${leave.substituteTeacher ? ` · Substitute: ${leave.substituteTeacher.name}` : ''}.`,
       category: 'leave',
-      linkPath: '/dashboard/teacher/timetable?tab=availability',
+      linkPath: leave.teacher.role === 'hod'
+        ? '/dashboard/hod/timetable?tab=availability'
+        : '/dashboard/teacher/timetable?tab=availability',
       metadata: { leaveId: leave._id, status },
     })
 
@@ -493,7 +537,9 @@ async function reviewLeave(req, res, next) {
         title: 'Substitute teaching assignment',
         message: `You were assigned to substitute for ${leave.teacher.name} from ${leave.startDate} to ${leave.endDate}.`,
         category: 'leave',
-        linkPath: '/dashboard/teacher/timetable',
+        linkPath: leave.substituteTeacher.role === 'hod'
+          ? '/dashboard/hod/timetable'
+          : '/dashboard/teacher/timetable',
         metadata: { leaveId: leave._id },
       })
     }
@@ -501,6 +547,7 @@ async function reviewLeave(req, res, next) {
     emitToRooms(
       [
         'role:superadmin',
+        ...(getId(leave.teacher?.department) ? [`department-hod:${getId(leave.teacher.department)}`] : []),
         `user:${getId(leave.teacher._id)}`,
         ...(leave.substituteTeacher?._id ? [`user:${getId(leave.substituteTeacher._id)}`] : []),
       ],
@@ -535,7 +582,7 @@ async function deleteLeave(req, res, next) {
       return res.status(404).json({ message: 'Leave record not found.' })
     }
 
-    if (req.user.role === 'teacher') {
+    if (isFacultyRole(req.user.role)) {
       if (String(leave.teacher) !== String(req.user._id)) {
         return res.status(403).json({ message: 'You can only cancel your own leave requests.' })
       }

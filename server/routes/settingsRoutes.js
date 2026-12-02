@@ -10,7 +10,7 @@ const router = express.Router()
 router.get(
   '/',
   protect,
-  authorizeRoles('superadmin', 'teacher'),
+  authorizeRoles('superadmin', 'hod', 'teacher'),
   settingsController.getSettings,
 )
 

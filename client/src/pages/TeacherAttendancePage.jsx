@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import useAuth from '../context/useAuth'
 import useSocketEvent from '../hooks/useSocketEvent'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
@@ -34,6 +35,8 @@ function getLocalDate() {
 }
 
 function TeacherAttendancePage() {
+  const { user } = useAuth()
+  const isHod = user?.role === 'hod'
   const [classes, setClasses] = useState([])
   const [subjects, setSubjects] = useState([])
   const [classesLoading, setClassesLoading] = useState(true)
@@ -81,8 +84,15 @@ function TeacherAttendancePage() {
         )
         setClasses(assignedClasses)
         setSubjects(loadedSubjects)
+        const ownSubjects = user?.role === 'hod'
+          ? loadedSubjects.filter((subject) => getId(subject.teacher) === String(user.id))
+          : loadedSubjects
+        const ownClassIds = new Set(ownSubjects.map((subject) => getId(subject.class)))
+        const ownClasses = assignedClasses.filter((item) => ownClassIds.has(getId(item)))
+        if (ownClasses.length) {
+          setClassId(getId(ownClasses[0]))
+        }
         if (assignedClasses.length) {
-          setClassId(getId(assignedClasses[0]))
           setHistoryClassId(getId(assignedClasses[0]))
         }
         setClassesError('')
@@ -101,11 +111,24 @@ function TeacherAttendancePage() {
     return () => {
       active = false
     }
-  }, [])
+  }, [user?.id, user?.role])
+
+  const markSubjects = useMemo(
+    () => (isHod ? subjects.filter((subject) => getId(subject.teacher) === String(user?.id)) : subjects),
+    [isHod, subjects, user?.id],
+  )
+  const markClassIds = useMemo(
+    () => new Set(markSubjects.map((subject) => getId(subject.class))),
+    [markSubjects],
+  )
+  const markClasses = useMemo(
+    () => (isHod ? classes.filter((item) => markClassIds.has(getId(item))) : classes),
+    [isHod, classes, markClassIds],
+  )
 
   const classSubjects = useMemo(
-    () => subjects.filter((subject) => getId(subject.class) === classId),
-    [subjects, classId],
+    () => markSubjects.filter((subject) => getId(subject.class) === classId),
+    [markSubjects, classId],
   )
   const selectedSubjectId = classSubjects.some(
     (subject) => getId(subject) === subjectId,
@@ -340,8 +363,12 @@ function TeacherAttendancePage() {
   if (classes.length === 0) {
     return (
       <EmptyState
-        title="No assigned classes"
-        message="Attendance is available for classes where you teach an assigned subject."
+        title={isHod ? 'No department classes found' : 'No assigned classes'}
+        message={
+          isHod
+            ? 'Department classes and subjects will appear here once configured.'
+            : 'Attendance is available for classes where you teach an assigned subject.'
+        }
       />
     )
   }
@@ -351,7 +378,9 @@ function TeacherAttendancePage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">Attendance</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
-          Mark attendance for your classes and review previous lectures.
+          {isHod
+            ? 'Mark attendance for your assigned subjects and review attendance records across your department.'
+            : 'Mark attendance for your classes and review previous lectures.'}
         </p>
       </div>
 
@@ -381,6 +410,12 @@ function TeacherAttendancePage() {
       </div>
 
       {activeTab === 'mark' ? (
+        markClasses.length === 0 ? (
+          <EmptyState
+            title="No assigned teaching classes"
+            message="Mark attendance is available for classes where you teach an assigned subject. Use the Attendance history tab to review records across your department."
+          />
+        ) : (
         <form className="space-y-5" onSubmit={submitAttendance}>
           <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Select
@@ -391,7 +426,7 @@ function TeacherAttendancePage() {
                 setClassId(event.target.value)
                 setSubjectId('')
               }}
-              options={classes.map((item) => ({
+              options={markClasses.map((item) => ({
                 value: getId(item),
                 label: `${item.name} · Semester ${item.semester}`,
               }))}
@@ -542,6 +577,7 @@ function TeacherAttendancePage() {
             </div>
           </Card>
         </form>
+        )
       ) : (
         <div className="space-y-4">
           <Card className="grid gap-4 sm:grid-cols-3">
@@ -564,7 +600,7 @@ function TeacherAttendancePage() {
               value={selectedHistorySubjectId}
               onChange={(event) => setHistorySubjectId(event.target.value)}
               options={[
-                { value: '', label: 'All my subjects' },
+                { value: '', label: isHod ? 'All department subjects' : 'All my subjects' },
                 ...historySubjects.map((item) => ({
                   value: getId(item),
                   label: `${item.name} (${item.code})`,

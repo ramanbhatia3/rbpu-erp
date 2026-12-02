@@ -4,6 +4,7 @@ const Department = require('../models/Department')
 const Event = require('../models/Event')
 const Subject = require('../models/Subject')
 const { emitToScopedCommunity } = require('../socket')
+const { getDeptId, isFacultyRole, isHodRole } = require('../utils/roles')
 
 function getId(value) {
   return String(value?._id || value)
@@ -24,15 +25,21 @@ async function getTeacherScope(user) {
 async function getRelevantFilter(user) {
   if (user.role === 'superadmin') return {}
 
-  if (user.role === 'teacher') {
+  if (isFacultyRole(user.role)) {
     const relevant = [{ visibility: 'university' }]
-    if (user.department) {
+    const deptId = getDeptId(user)
+    if (deptId) {
       relevant.push({
         visibility: 'department',
-        department: user.department,
+        department: deptId,
       })
     }
-    const classIds = await getTeacherScope(user)
+    const teacherClassIds = await getTeacherScope(user)
+    let deptClassIds = []
+    if (isHodRole(user.role) && deptId) {
+      deptClassIds = (await Class.find({ department: deptId }).distinct('_id')).map(getId)
+    }
+    const classIds = [...new Set([...teacherClassIds, ...deptClassIds])]
     if (classIds.length) {
       relevant.push({
         visibility: 'class',

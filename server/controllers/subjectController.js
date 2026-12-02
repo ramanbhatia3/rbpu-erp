@@ -10,8 +10,17 @@ const {
   inferRoomTypeForSubject,
   normalizeRoomType,
 } = require('../utils/roomTypes')
+const { FACULTY_ROLES, getDeptId, isHodRole } = require('../utils/roles')
 
 function getTeacherScope(req) {
+  if (isHodRole(req.user.role)) {
+    const hodDeptId = getDeptId(req.user)
+    if (!hodDeptId) return { _id: null }
+    if (req.query.mine === 'true') {
+      return { teacher: req.user._id }
+    }
+    return { department: hodDeptId }
+  }
   if (req.user.role !== 'teacher') return {}
 
   return { teacher: req.user._id }
@@ -23,7 +32,7 @@ async function validateSubjectRelations({ department, classId, teacher }) {
     Class.findById(classId).select('department'),
     User.findOne({
       _id: teacher,
-      role: 'teacher',
+      role: { $in: FACULTY_ROLES },
       isActive: true,
     }).select('_id'),
   ])
@@ -38,7 +47,7 @@ async function validateSubjectRelations({ department, classId, teacher }) {
     return 'The selected class must belong to the selected department.'
   }
   if (!teacherRecord) {
-    return 'The assigned teacher must be an active teacher.'
+    return 'The assigned teacher must be an active faculty member.'
   }
 
   return null
@@ -46,15 +55,25 @@ async function validateSubjectRelations({ department, classId, teacher }) {
 
 async function listSubjects(req, res, next) {
   try {
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      if (req.query.department && String(req.query.department) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view subjects in your department.' })
+      }
+    }
+
     const filter = getTeacherScope(req)
 
-    if (req.query.department) filter.department = req.query.department
+    if (req.query.department && !isHodRole(req.user.role)) filter.department = req.query.department
     if (req.query.class) filter.class = req.query.class
 
     const subjects = await Subject.find(filter)
       .populate('department', 'name code')
       .populate('class', 'name semester academicYear')
-      .populate('teacher', 'name email')
+      .populate('teacher', 'name email role')
       .sort({ department: 1, class: 1, name: 1 })
 
     return res.json({ subjects })
@@ -403,10 +422,18 @@ async function deleteSubject(req, res, next) {
 
 async function listTeachers(req, res, next) {
   try {
-    const filter = { role: 'teacher', isActive: true }
-    if (req.query.department) filter.department = req.query.department
+    const filter = { role: { $in: FACULTY_ROLES }, isActive: true }
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId) {
+        return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
+      }
+      filter.department = hodDeptId
+    } else if (req.query.department) {
+      filter.department = req.query.department
+    }
     const teachers = await User.find(filter)
-      .select('name email')
+      .select('name email role department')
       .sort({ name: 1 })
 
     return res.json({ teachers })
