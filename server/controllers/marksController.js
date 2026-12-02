@@ -264,12 +264,18 @@ async function listClassSubjectMarks(req, res, next) {
 
 async function getStudentMarks(req, res, next) {
   try {
-    const settings = await getMarksSettings()
-    const marks = await Marks.find({ student: req.user._id })
-      .populate('subject', 'name code type isLab credits totalMarks internalMax externalMax')
-      .populate('class', 'name semester academicYear')
-      .populate('enteredBy', 'name')
-      .sort({ academicYear: -1, semester: 1, subject: 1 })
+    const [settings, marks, studentRecord] = await Promise.all([
+      getMarksSettings(),
+      Marks.find({ student: req.user._id })
+        .populate('subject', 'name code type isLab credits totalMarks internalMax externalMax')
+        .populate('class', 'name semester academicYear section')
+        .populate('enteredBy', 'name')
+        .sort({ academicYear: -1, semester: 1, subject: 1 }),
+      User.findById(req.user._id)
+        .select('program startingYear department class section')
+        .populate('department', 'name code')
+        .populate('class', 'name semester section'),
+    ])
 
     const performance = calculatePerformance(marks, settings)
 
@@ -277,6 +283,15 @@ async function getStudentMarks(req, res, next) {
       marks: marks.map((mark) => formatMark(mark, settings)),
       performance,
       passingPercentage: settings.passingPercentage,
+      student: studentRecord
+        ? {
+            program: studentRecord.program || '',
+            startingYear: studentRecord.startingYear ?? null,
+            department: studentRecord.department || null,
+            class: studentRecord.class || null,
+            section: studentRecord.section || '',
+          }
+        : null,
     })
   } catch (error) {
     return next(error)

@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { calculateMarks } = require('./calculations')
-const { defaultMarksComponents } = require('./markingScheme')
+const Settings = require('../models/Settings')
+const { calculateMarks, calculatePerformance } = require('./calculations')
+const { defaultMarksComponents, getComponentsForSubject } = require('./markingScheme')
 
 const settings = {
   marksComponents: defaultMarksComponents,
@@ -163,4 +164,80 @@ test('rejects out of range marks for lab components', () => {
     ], settings, { subject: labSubject }),
     /between 0 and 10/,
   )
+})
+
+test('returns plain component metadata from Mongoose Settings subdocuments', () => {
+  const settingsDoc = new Settings()
+  const theoryComponents = getComponentsForSubject(
+    { name: 'Engineering Physics', code: 'BTAS102-23', isLab: false, type: 'Theory' },
+    settingsDoc,
+  )
+  const labComponents = getComponentsForSubject(
+    { name: 'Engineering Physics Lab', code: 'BTAS103-23', isLab: true, type: 'Lab' },
+    settingsDoc,
+  )
+
+  assert.equal(theoryComponents.length, 7)
+  assert.deepEqual(
+    theoryComponents.map((component) => component.name),
+    ['MST 1', 'MST 2', 'Assignment 1', 'Assignment 2', 'Assignment 3', 'Attendance', 'Final Exam'],
+  )
+  assert.deepEqual(
+    theoryComponents.map((component) => component.maxMarks),
+    [24, 24, 10, 10, 10, 6, 60],
+  )
+  assert.equal(Object.hasOwn(theoryComponents[0], '_doc'), false)
+
+  assert.equal(labComponents.length, 4)
+  assert.deepEqual(
+    labComponents.map((component) => component.name),
+    ['Practical', 'Viva 1', 'Viva 2', 'Final Exam'],
+  )
+  assert.deepEqual(
+    labComponents.map((component) => component.maxMarks),
+    [10, 10, 10, 20],
+  )
+})
+
+test('combines theory (100) and lab (50) marks into unified overall performance', () => {
+  const theorySubject = { _id: 'sub-t1', name: 'Discrete Mathematics', code: 'BTCS301-18', isLab: false, type: 'Theory' }
+  const labSubject = { _id: 'sub-l1', name: 'DSA Lab', code: 'BTCS303-18', isLab: true, type: 'Lab' }
+
+  const performance = calculatePerformance([
+    {
+      subject: theorySubject,
+      semester: 3,
+      academicYear: '2026-27',
+      components: calculateMarks(
+        submittedMarks({
+          'MST 1': 20,
+          'MST 2': 20,
+          'Assignment 1': 8,
+          'Assignment 2': 8,
+          'Assignment 3': 8,
+          Attendance: 6,
+          'Final Exam': 46,
+        }),
+        settings,
+        { subject: theorySubject },
+      ).components,
+    },
+    {
+      subject: labSubject,
+      semester: 3,
+      academicYear: '2026-27',
+      components: [
+        { name: 'Practical', marksObtained: 9, maxMarks: 10 },
+        { name: 'Viva 1', marksObtained: 8, maxMarks: 10 },
+        { name: 'Viva 2', marksObtained: 8, maxMarks: 10 },
+        { name: 'Final Exam', marksObtained: 15, maxMarks: 20 },
+      ],
+    },
+  ], settings)
+
+  assert.equal(performance.overall.entries, 2)
+  assert.equal(performance.overall.total, 120)
+  assert.equal(performance.overall.maxTotal, 150)
+  assert.equal(performance.overall.percentage, 80)
+  assert.equal(performance.overall.result, 'pass')
 })

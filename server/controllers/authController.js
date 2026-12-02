@@ -27,6 +27,7 @@ async function getUserInfo(user) {
     isClassAdvisor,
     ...(user.role === 'student'
       ? {
+          program: user.program,
           startingYear: user.startingYear,
           ...getStudentAcademicProgress(user.startingYear),
           studentProfile: user.studentProfile

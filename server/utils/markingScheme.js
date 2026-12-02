@@ -44,11 +44,23 @@ function isLabSubject(subject) {
   )
 }
 
+function normalizeComponent(component) {
+  const plain = component?.toObject ? component.toObject() : component
+  return {
+    name: plain.name,
+    maxMarks: plain.maxMarks,
+    ...(plain.group ? { group: plain.group } : {}),
+  }
+}
+
 function getComponentsForSubject(subject, settings) {
   if (isLabSubject(subject)) {
-    return defaultLabMarksComponents.map((c) => ({ ...c }))
+    return defaultLabMarksComponents.map(normalizeComponent)
   }
-  return (settings?.marksComponents || defaultTheoryMarksComponents).map((c) => ({ ...c }))
+  const source = settings?.marksComponents?.length
+    ? settings.marksComponents
+    : defaultTheoryMarksComponents
+  return source.map(normalizeComponent)
 }
 
 function getMarksGroupsForSubject(subject) {

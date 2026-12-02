@@ -31,7 +31,36 @@ const DEFAULT_LAB_COMPONENTS = [
 ]
 
 function getId(value) {
-  return String(value?._id || value || '')
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  const resolved = value._id || value.id
+  return resolved ? String(resolved) : ''
+}
+
+function isLabSubjectItem(subject) {
+  if (!subject) return false
+  return Boolean(
+    subject.isLab === true ||
+    subject.type === 'Lab' ||
+    subject.type === 'Practical' ||
+    (typeof subject.name === 'string' && /\b(lab|laboratory|practical|workshop)\b/i.test(subject.name)) ||
+    (typeof subject.code === 'string' && /lab/i.test(subject.code)),
+  )
+}
+
+function normalizeComponentsList(list) {
+  if (!Array.isArray(list)) return []
+  return list
+    .map((item) => {
+      const source = item?.name ? item : item?._doc
+      if (!source?.name || !Number.isFinite(Number(source?.maxMarks))) return null
+      return {
+        name: String(source.name).trim(),
+        maxMarks: Number(source.maxMarks),
+        ...(source.group ? { group: source.group } : {}),
+      }
+    })
+    .filter(Boolean)
 }
 
 function getErrorMessage(error, fallback) {
@@ -67,7 +96,7 @@ function buildMarksFormValues(loadedMarks) {
 function TeacherMarksPage({ isAdmin = false }) {
   const [classes, setClasses] = useState([])
   const [subjects, setSubjects] = useState([])
-  const [components, setComponents] = useState([])
+  const [theoryComponents, setTheoryComponents] = useState(DEFAULT_THEORY_COMPONENTS)
   const [initialLoading, setInitialLoading] = useState(true)
   const [initialError, setInitialError] = useState('')
   const [classId, setClassId] = useState('')
@@ -82,6 +111,7 @@ function TeacherMarksPage({ isAdmin = false }) {
   const [marksResult, setMarksResult] = useState({
     key: '',
     marks: [],
+    components: [],
     error: '',
   })
   const [values, setValues] = useState({})
@@ -105,7 +135,10 @@ function TeacherMarksPage({ isAdmin = false }) {
             )
         setClasses(assignedClasses)
         setSubjects(loadedSubjects)
-        setComponents(settingsResponse.data.settings?.marksComponents || DEFAULT_THEORY_COMPONENTS)
+        const normalizedTheory = normalizeComponentsList(settingsResponse.data.settings?.marksComponents)
+        if (normalizedTheory.length > 0) {
+          setTheoryComponents(normalizedTheory)
+        }
         if (assignedClasses.length) setClassId(getId(assignedClasses[0]))
         setInitialError('')
       })
@@ -139,12 +172,16 @@ function TeacherMarksPage({ isAdmin = false }) {
   )
   const selectedClass = classes.find((item) => getId(item) === classId)
 
-  const isLab = Boolean(selectedSubject?.isLab || selectedSubject?.type === 'Lab')
+  const isLab = isLabSubjectItem(selectedSubject)
 
+  const marksRequestKey = `${classId}:${selectedSubjectId}:${reloadKey}`
   const effectiveComponents = useMemo(() => {
-    if (components && components.length > 0) return components
-    return isLab ? DEFAULT_LAB_COMPONENTS : DEFAULT_THEORY_COMPONENTS
-  }, [components, isLab])
+    if (marksResult.key === marksRequestKey && marksResult.components.length > 0) {
+      return marksResult.components
+    }
+    if (isLab) return DEFAULT_LAB_COMPONENTS
+    return theoryComponents.length > 0 ? theoryComponents : DEFAULT_THEORY_COMPONENTS
+  }, [marksResult.key, marksResult.components, marksRequestKey, isLab, theoryComponents])
 
   useEffect(() => {
     if (!classId || (isAdmin && !selectedClass)) return undefined
@@ -198,8 +235,7 @@ function TeacherMarksPage({ isAdmin = false }) {
     }
   }, [classId, isAdmin, selectedClass])
 
-  // Key tied to current filters so loading state stays accurate without triggering synchronous setState in useEffect.
-  const marksRequestKey = `${classId}:${selectedSubjectId}:${reloadKey}`
+  // Fetch existing marks and normalized component schema when class or subject changes.
   useEffect(() => {
     if (!classId || !selectedSubjectId) return undefined
 
@@ -208,20 +244,26 @@ function TeacherMarksPage({ isAdmin = false }) {
       .then((response) => {
         if (!active) return
         const loadedMarks = response.data.marks
-        if (response.data.settings?.marksComponents && response.data.settings.marksComponents.length > 0) {
-          setComponents(response.data.settings.marksComponents)
-        } else if (isLab) {
-          setComponents(DEFAULT_LAB_COMPONENTS)
-        } else {
-          setComponents(DEFAULT_THEORY_COMPONENTS)
-        }
-        setMarksResult({ key: marksRequestKey, marks: loadedMarks, error: '' })
+        const subjectIsLab = isLabSubjectItem(response.data.subject) || isLab
+        const normalizedComponents = normalizeComponentsList(response.data.settings?.marksComponents)
+        const resolvedComponents = normalizedComponents.length > 0
+          ? normalizedComponents
+          : subjectIsLab
+            ? DEFAULT_LAB_COMPONENTS
+            : DEFAULT_THEORY_COMPONENTS
+
+        setMarksResult({
+          key: marksRequestKey,
+          marks: loadedMarks,
+          components: resolvedComponents,
+          error: '',
+        })
         setValues(buildMarksFormValues(loadedMarks))
       })
       .catch((error) => {
         if (active) {
           const message = getErrorMessage(error, 'Unable to load marks.')
-          setMarksResult({ key: marksRequestKey, marks: [], error: message })
+          setMarksResult({ key: marksRequestKey, marks: [], components: [], error: message })
           toast.error(message)
         }
       })
@@ -284,6 +326,7 @@ function TeacherMarksPage({ isAdmin = false }) {
   }, [students, batchFilter, searchQuery])
 
   function updateValue(studentId, componentName, value) {
+    if (!studentId || !componentName) return
     setValues((current) => ({
       ...current,
       [studentId]: {
@@ -496,16 +539,16 @@ function TeacherMarksPage({ isAdmin = false }) {
         {selectedSubject && (
           <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-[#242730] dark:text-[#8a919e]">
             <span>
-              Type: <strong className="text-slate-800 dark:text-[#f1f3f6]">{selectedSubject.isLab ? 'Lab / Practical' : (selectedSubject.type || 'Theory')}</strong>
+              Type: <strong className="text-slate-800 dark:text-[#f1f3f6]">{isLab ? 'Lab / Practical' : (selectedSubject.type || 'Theory')}</strong>
             </span>
             <span>·</span>
             <span>
-              Credits: <strong className="text-slate-800 dark:text-[#f1f3f6]">{selectedSubject.credits ?? (selectedSubject.isLab ? 1 : 3)}</strong>
+              Credits: <strong className="text-slate-800 dark:text-[#f1f3f6]">{selectedSubject.credits ?? (isLab ? 1 : 3)}</strong>
             </span>
             <span>·</span>
             <span>
               Evaluation Scheme: <strong className="text-slate-800 dark:text-[#f1f3f6]">
-                {selectedSubject.isLab
+                {isLab
                   ? '50 Marks: 30 Internal (Practical [10], Viva 1 [10], Viva 2 [10]) + 20 External (Final Exam)'
                   : '100 Marks: 40 Internal (MST 1 & 2 [24], Assn 1-3 [10], Att [6]) + 60 External'}
               </strong>
@@ -575,30 +618,36 @@ function TeacherMarksPage({ isAdmin = false }) {
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5">
-                      {effectiveComponents.map((component) => (
-                        <label
-                          key={component.name}
-                          className="block text-xs font-medium text-slate-600 dark:text-[#b5bcc9]"
-                        >
-                          <span className="block truncate">
-                            {component.name} <span className="opacity-70">/ {component.maxMarks}</span>
-                          </span>
-                          <input
-                            aria-label={`${component.name} marks for ${student.name}`}
-                            className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
-                            inputMode="numeric"
-                            type="number"
-                            min="0"
-                            max={component.maxMarks}
-                            step="1"
-                            placeholder="0"
-                            value={values[studentId]?.[component.name] ?? ''}
-                            onChange={(event) =>
-                              updateValue(studentId, component.name, event.target.value)
-                            }
-                          />
-                        </label>
-                      ))}
+                      {effectiveComponents.map((component) => {
+                        const fieldKey = `${classId}:${selectedSubjectId}:${studentId}:${component.name}`
+                        return (
+                          <label
+                            key={fieldKey}
+                            className="block text-xs font-medium text-slate-600 dark:text-[#b5bcc9]"
+                          >
+                            <span className="block truncate">
+                              {component.name} <span className="opacity-70">/ {component.maxMarks}</span>
+                            </span>
+                            <input
+                              id={fieldKey}
+                              name={fieldKey}
+                              aria-label={`${component.name} marks for ${student.name}`}
+                              autoComplete="off"
+                              className="mt-1 min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
+                              inputMode="numeric"
+                              type="number"
+                              min="0"
+                              max={component.maxMarks}
+                              step="1"
+                              placeholder="0"
+                              value={values[studentId]?.[component.name] ?? ''}
+                              onChange={(event) =>
+                                updateValue(studentId, component.name, event.target.value)
+                              }
+                            />
+                          </label>
+                        )
+                      })}
                     </div>
 
                     <div className="flex justify-end pt-1">
@@ -620,18 +669,21 @@ function TeacherMarksPage({ isAdmin = false }) {
             </div>
 
             {/* Tablet / Laptop / Desktop spreadsheet table (md+) */}
-            <div className="content-scroll hidden overflow-x-auto rounded-xl border border-slate-200 md:block dark:border-[#242730]">
+            <div className="content-scroll hidden max-h-[70vh] overflow-auto rounded-xl border border-slate-200 md:block dark:border-[#242730]">
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm dark:divide-[#242730]">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-[#101216] dark:text-[#8a919e]">
+                <thead className="sticky top-0 z-20 bg-slate-50 text-xs uppercase tracking-wide text-slate-700 shadow-xs dark:bg-[#101216] dark:text-[#d1d6e0]">
                   <tr>
-                    <th className="sticky left-0 z-10 bg-slate-50 px-4 py-3 font-semibold shadow-[2px_0_8px_-4px_rgba(15,23,42,0.12)] dark:bg-[#101216]">
+                    <th className="sticky left-0 z-30 bg-slate-50 px-4 py-3 font-semibold shadow-[2px_0_8px_-4px_rgba(15,23,42,0.12)] dark:bg-[#101216]">
                       Student
                     </th>
                     <th className="px-3 py-3 font-semibold whitespace-nowrap">Roll number</th>
                     {isAdmin && <th className="px-3 py-3 font-semibold">Batch</th>}
                     {effectiveComponents.map((component) => (
-                      <th className="min-w-24 px-3 py-3 font-semibold xl:min-w-28" key={component.name}>
-                        {component.name} <span className="normal-case opacity-75 dark:text-[#8a919e]">/ {component.maxMarks}</span>
+                      <th className="min-w-28 px-3 py-3 font-semibold xl:min-w-32" key={component.name}>
+                        <div className="whitespace-nowrap">{component.name}</div>
+                        <div className="mt-0.5 text-[10px] font-medium normal-case tracking-normal text-slate-500 dark:text-[#8a919e]">
+                          Max {component.maxMarks}
+                        </div>
                       </th>
                     ))}
                     <th className="px-3 py-3 font-semibold">Total</th>
@@ -651,7 +703,7 @@ function TeacherMarksPage({ isAdmin = false }) {
                     const hasAnyValue = effectiveComponents.some((comp) => studentValues[comp.name] !== undefined && studentValues[comp.name] !== '')
 
                     return (
-                      <tr className="group" key={studentId}>
+                      <tr className="group" key={`${classId}:${selectedSubjectId}:${studentId}`}>
                         <td className="sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-3 font-medium text-slate-900 shadow-[2px_0_8px_-4px_rgba(15,23,42,0.12)] transition-colors group-hover:bg-slate-50 dark:bg-[#15171c] dark:text-[#f1f3f6] dark:group-hover:bg-[#1b1e25]">
                           {student.name}
                           <p className="mt-0.5 text-xs font-normal text-slate-500 dark:text-[#8a919e]">
@@ -669,24 +721,30 @@ function TeacherMarksPage({ isAdmin = false }) {
                             </span>
                           </td>
                         )}
-                        {effectiveComponents.map((component) => (
-                          <td className="px-3 py-3" key={component.name}>
-                            <input
-                              aria-label={`${component.name} marks for ${student.name}`}
-                              className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 xl:w-24 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
-                              inputMode="numeric"
-                              type="number"
-                              min="0"
-                              max={component.maxMarks}
-                              step="1"
-                              placeholder="0"
-                              value={values[studentId]?.[component.name] ?? ''}
-                              onChange={(event) =>
-                                updateValue(studentId, component.name, event.target.value)
-                              }
-                            />
-                          </td>
-                        ))}
+                        {effectiveComponents.map((component) => {
+                          const fieldKey = `${classId}:${selectedSubjectId}:${studentId}:${component.name}`
+                          return (
+                            <td className="px-3 py-3" key={fieldKey}>
+                              <input
+                                id={fieldKey}
+                                name={fieldKey}
+                                aria-label={`${component.name} marks for ${student.name}`}
+                                autoComplete="off"
+                                className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 xl:w-24 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#f1f3f6] dark:focus:ring-blue-500/20"
+                                inputMode="numeric"
+                                type="number"
+                                min="0"
+                                max={component.maxMarks}
+                                step="1"
+                                placeholder="0"
+                                value={values[studentId]?.[component.name] ?? ''}
+                                onChange={(event) =>
+                                  updateValue(studentId, component.name, event.target.value)
+                                }
+                              />
+                            </td>
+                          )
+                        })}
                         <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-900 dark:text-[#f1f3f6]">
                           {hasAnyValue ? (
                             <span>
