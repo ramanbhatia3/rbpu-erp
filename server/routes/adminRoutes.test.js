@@ -16,7 +16,9 @@ const Attendance = require('../models/Attendance')
 const Class = require('../models/Class')
 const Department = require('../models/Department')
 const Event = require('../models/Event')
+const FeeReceipt = require('../models/FeeReceipt')
 const Marks = require('../models/Marks')
+const Notification = require('../models/Notification')
 const Room = require('../models/Room')
 const Settings = require('../models/Settings')
 const Subject = require('../models/Subject')
@@ -820,6 +822,7 @@ test('userRoutes profile-summary and faculty class filtering enforce RBAC and re
   const origUserFind = User.find
   const origSettingsFindOneAndUpdate = Settings.findOneAndUpdate
   const origMarksFind = Marks.find
+  const origFeeReceiptFind = FeeReceipt.find
   const origSubjectFind = Subject.find
   const origClassFindById = Class.findById
 
@@ -876,6 +879,7 @@ test('userRoutes profile-summary and faculty class filtering enforce RBAC and re
         ],
       },
     ])
+    FeeReceipt.find = () => mockQueryChain([])
 
     // Cross-dept HOD blocked with 403.
     const crossRes = createMockRes()
@@ -924,7 +928,149 @@ test('userRoutes profile-summary and faculty class filtering enforce RBAC and re
     User.find = origUserFind
     Settings.findOneAndUpdate = origSettingsFindOneAndUpdate
     Marks.find = origMarksFind
+    FeeReceipt.find = origFeeReceiptFind
     Subject.find = origSubjectFind
     Class.findById = origClassFindById
+  }
+})
+
+test('userRoutes fee plans, unique offline receipts, and student claim verification enforce rules cleanly', async () => {
+  assert.deepEqual(checkRouteRole(userRoutes, 'post', '/me/fee-claims', 'student'), { statusCode: 200, passedNext: true })
+  assert.equal(checkRouteRole(userRoutes, 'post', '/me/fee-claims', 'superadmin').statusCode, 403)
+  assert.equal(checkRouteRole(userRoutes, 'post', '/me/fee-claims', 'hod').statusCode, 403)
+  assert.deepEqual(checkRouteRole(userRoutes, 'get', '/fee-receipts', 'superadmin'), { statusCode: 200, passedNext: true })
+  assert.equal(checkRouteRole(userRoutes, 'get', '/fee-receipts', 'student').statusCode, 403)
+  assert.deepEqual(checkRouteRole(userRoutes, 'patch', '/fee-receipts/:receiptId/review', 'superadmin'), { statusCode: 200, passedNext: true })
+  assert.equal(checkRouteRole(userRoutes, 'patch', '/fee-receipts/:receiptId/review', 'teacher').statusCode, 403)
+
+  const studentId = '507f1f77bcf86cd799439031'
+  const adminId = '507f1f77bcf86cd799439032'
+  const receiptId = '507f1f77bcf86cd799439033'
+
+  const origUserFindOne = User.findOne
+  const origUserFind = User.find
+  const origReceiptFindOne = FeeReceipt.findOne
+  const origReceiptFind = FeeReceipt.find
+  const origReceiptCreate = FeeReceipt.create
+  const origReceiptFindById = FeeReceipt.findById
+  const origNotifInsertMany = Notification.insertMany
+
+  try {
+    Notification.insertMany = async () => []
+    User.find = () => mockQueryChain([])
+    FeeReceipt.find = () => mockQueryChain([])
+
+    const studentDoc = {
+      _id: studentId,
+      name: 'Riya Verma',
+      role: 'student',
+      startingYear: 2025,
+      studentServices: {
+        hostel: '',
+        hostelRoom: '',
+        usesTransport: false,
+        feeCategory: 'standard',
+        feeDiscountPercent: 0,
+        semesterFees: [{
+          semester: 3,
+          academicPaid: 0,
+          hostelPaid: 0,
+          transportationPaid: 0,
+          examPaid: 0,
+          assessedAcademic: 50000,
+          assessedHostel: 0,
+          assessedTransportation: 0,
+          assessedExam: 1500,
+        }],
+      },
+      async save() { return this },
+    }
+
+    // 1. Update fee category + discount -> recalculates unpaid semester due amount.
+    User.findOne = async () => studentDoc
+    const servicesRes = createMockRes()
+    await userController.updateStudentServices(
+      { user: { _id: adminId, role: 'superadmin' }, params: { id: studentId }, body: { feeCategory: 'no_father', feeDiscountPercent: 10 } },
+      servicesRes,
+      (err) => { throw err },
+    )
+    assert.equal(servicesRes.statusCode, 200)
+    assert.equal(servicesRes.body.services.computedAcademicFee, 22500)
+    assert.equal(studentDoc.studentServices.semesterFees[0].assessedAcademic, 22500)
+
+    // 2. Student claim rejects duplicate receipt number with 409.
+    FeeReceipt.findOne = () => mockQueryChain({ _id: 'dup-1', status: 'approved' })
+    const dupClaimRes = createMockRes()
+    await userController.submitMyFeeClaim(
+      {
+        user: studentDoc,
+        body: {
+          semester: 3,
+          requestType: 'receipt_claim',
+          receiptNo: 'RBPU-2026-DUP',
+          amounts: { academic: 22500, hostel: 0, transportation: 0, exam: 1500 },
+        },
+      },
+      dupClaimRes,
+      (err) => { throw err },
+    )
+    assert.equal(dupClaimRes.statusCode, 409)
+
+    // 3. Student submits valid unique receipt claim -> 201 pending.
+    FeeReceipt.findOne = () => mockQueryChain(null)
+    let createdClaimPayload = null
+    FeeReceipt.create = async (payload) => {
+      createdClaimPayload = { _id: receiptId, ...payload }
+      return createdClaimPayload
+    }
+    const okClaimRes = createMockRes()
+    await userController.submitMyFeeClaim(
+      {
+        user: studentDoc,
+        body: {
+          semester: 3,
+          requestType: 'receipt_claim',
+          receiptNo: 'rbpu-2026-901',
+          amounts: { academic: 22500, hostel: 0, transportation: 0, exam: 1500 },
+          paymentMode: 'challan',
+          remarks: 'Submitted offline challan',
+        },
+      },
+      okClaimRes,
+      (err) => { throw err },
+    )
+    assert.equal(okClaimRes.statusCode, 201)
+    assert.equal(createdClaimPayload.receiptNo, 'RBPU-2026-901')
+    assert.equal(createdClaimPayload.status, 'pending')
+
+    // 4. Admin approves pending claim -> receipt approved + student balance marked paid.
+    const pendingDoc = {
+      ...createdClaimPayload,
+      async save() { return this },
+    }
+    FeeReceipt.findById = async () => pendingDoc
+    FeeReceipt.findOne = () => mockQueryChain(null)
+    const approveRes = createMockRes()
+    await userController.reviewFeeReceipt(
+      {
+        user: { _id: adminId, role: 'superadmin' },
+        params: { receiptId },
+        body: { action: 'approve', adminRemarks: 'Verified in bank ledger' },
+      },
+      approveRes,
+      (err) => { throw err },
+    )
+    assert.equal(approveRes.statusCode, 200)
+    assert.equal(pendingDoc.status, 'approved')
+    assert.equal(studentDoc.studentServices.semesterFees[0].academicPaid, 22500)
+    assert.equal(studentDoc.studentServices.semesterFees[0].examPaid, 1500)
+  } finally {
+    User.findOne = origUserFindOne
+    User.find = origUserFind
+    FeeReceipt.findOne = origReceiptFindOne
+    FeeReceipt.find = origReceiptFind
+    FeeReceipt.create = origReceiptCreate
+    FeeReceipt.findById = origReceiptFindById
+    Notification.insertMany = origNotifInsertMany
   }
 })

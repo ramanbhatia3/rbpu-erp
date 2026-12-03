@@ -1,11 +1,23 @@
 const crypto = require('crypto')
 const Class = require('../models/Class')
 const Department = require('../models/Department')
+const FeeReceipt = require('../models/FeeReceipt')
 const Marks = require('../models/Marks')
+const Notification = require('../models/Notification')
 const Subject = require('../models/Subject')
 const User = require('../models/User')
+const { emitToUser } = require('../socket')
 const { calculateMarks, calculatePerformance, getMarksSettings } = require('../utils/calculations')
-const { feeNames, getSemesterFees, getStudentServices } = require('../utils/studentServices')
+const {
+  STANDARD_FEES,
+  feeNames,
+  getComputedAcademicFee,
+  getSemesterFees,
+  getStudentServices,
+  normalizeFeeCategory,
+  normalizeFeeDiscountPercent,
+  normalizeReceiptNo,
+} = require('../utils/studentServices')
 const { getStudentAcademicProgress } = require('../utils/studentAcademic')
 const {
   findStudentPlacement,
@@ -622,9 +634,39 @@ async function assignClassAdvisor(req, res, next) {
   }
 }
 
+async function dispatchNotificationSafe(recipientIds, payload) {
+  try {
+    const cleanIds = [...new Set((recipientIds || []).map((id) => String(id || '')).filter(Boolean))]
+    if (!cleanIds.length) return
+    const docs = await Notification.insertMany(
+      cleanIds.map((recipient) => ({
+        recipient,
+        title: payload.title,
+        message: payload.message,
+        category: 'system',
+        linkPath: payload.linkPath || '',
+        metadata: payload.metadata || {},
+      })),
+    )
+    for (const doc of docs) {
+      emitToUser(doc.recipient, 'notification:new', { notification: doc })
+    }
+  } catch {
+    // Notifications must never fail core fee transactions.
+  }
+}
+
 async function getMyStudentServices(req, res, next) {
   try {
-    return res.json({ services: getStudentServices(req.user) })
+    const receipts = await FeeReceipt.find({ student: req.user._id })
+      .populate('verifiedBy', 'name')
+      .sort({ paidDate: -1, createdAt: -1 })
+      .lean()
+
+    return res.json({
+      services: getStudentServices(req.user),
+      receipts,
+    })
   } catch (error) {
     return next(error)
   }
@@ -640,7 +682,7 @@ async function updateStudentServices(req, res, next) {
       return res.status(404).json({ message: 'Student account not found.' })
     }
 
-    const services = user.studentServices || {}
+    const services = user.studentServices?.toObject ? user.studentServices.toObject() : { ...(user.studentServices || {}) }
     const assignedHostel = req.body.hostel !== undefined
       ? req.body.hostel || ''
       : services.hostel || ''
@@ -659,11 +701,39 @@ async function updateStudentServices(req, res, next) {
     if (req.body.usesTransport !== undefined) {
       services.usesTransport = req.body.usesTransport
     }
+    if (req.body.feeCategory !== undefined) {
+      services.feeCategory = normalizeFeeCategory(req.body.feeCategory)
+    }
+    if (req.body.feeDiscountPercent !== undefined) {
+      services.feeDiscountPercent = normalizeFeeDiscountPercent(req.body.feeDiscountPercent)
+    }
+
+    const planChanged = req.body.feeCategory !== undefined || req.body.feeDiscountPercent !== undefined
+    const hostelChanged = req.body.hostel !== undefined
+    const transportChanged = req.body.usesTransport !== undefined
+    if (Array.isArray(services.semesterFees) && services.semesterFees.length > 0 && (planChanged || hostelChanged || transportChanged)) {
+      const nextAcademic = getComputedAcademicFee(services)
+      const nextHostel = services.hostel ? STANDARD_FEES.hostel : 0
+      const nextTransport = services.usesTransport ? STANDARD_FEES.transportation : 0
+      services.semesterFees = services.semesterFees.map((entry) => {
+        const item = entry.toObject ? entry.toObject() : { ...entry }
+        if (planChanged && (item.academicPaid || 0) === 0) {
+          item.assessedAcademic = nextAcademic
+        }
+        if (hostelChanged && (item.hostelPaid || 0) === 0) {
+          item.assessedHostel = nextHostel
+        }
+        if (transportChanged && (item.transportationPaid || 0) === 0) {
+          item.assessedTransportation = nextTransport
+        }
+        return item
+      })
+    }
 
     user.studentServices = services
     await user.save()
     return res.json({
-      message: 'Student hostel, room, and transport assignment updated.',
+      message: 'Student fee plan, hostel, and transport settings updated.',
       services: getStudentServices(user),
     })
   } catch (error) {
@@ -692,11 +762,67 @@ async function updateStudentSemesterFees(req, res, next) {
       })
     }
 
-    if (!user.studentServices) user.studentServices = {}
-    const semesterFees = (user.studentServices.semesterFees || []).map((item) =>
-      item.toObject(),
+    const receiptNo = normalizeReceiptNo(req.body.receiptNo)
+    const semesterFees = (user.studentServices?.semesterFees || []).map((item) =>
+      item.toObject ? item.toObject() : { ...item },
     )
     const record = semesterFees.find((item) => item.semester === semester)
+    const prevPaid = {
+      academic: record?.academicPaid || 0,
+      hostel: record?.hostelPaid || 0,
+      transportation: record?.transportationPaid || 0,
+      exam: record?.examPaid || 0,
+    }
+    const delta = Object.fromEntries(
+      feeNames.map((name) => [
+        name,
+        Math.max(0, Number(((Number(req.body.paid[name]) || 0) - prevPaid[name]).toFixed(2))),
+      ]),
+    )
+    const deltaTotal = feeNames.reduce((sum, name) => sum + delta[name], 0)
+    const newTotal = feeNames.reduce((sum, name) => sum + (Number(req.body.paid[name]) || 0), 0)
+
+    let createdReceipt = null
+    if (receiptNo) {
+      const receiptAmounts = deltaTotal > 0 ? delta : req.body.paid
+      const receiptTotal = feeNames.reduce((sum, name) => sum + (Number(receiptAmounts[name]) || 0), 0)
+      if (receiptTotal <= 0) {
+        return res.status(400).json({
+          message: 'Total paid amount must be greater than ₹0 when assigning a fee receipt.',
+        })
+      }
+      const existingReceipt = await FeeReceipt.findOne({
+        receiptNo,
+        status: { $in: ['pending', 'approved'] },
+      }).select('_id').lean()
+      if (existingReceipt) {
+        return res.status(409).json({
+          message: `Receipt number "${receiptNo}" is already recorded or pending verification.`,
+        })
+      }
+      createdReceipt = await FeeReceipt.create({
+        receiptNo,
+        student: user._id,
+        semester,
+        requestType: 'admin_entry',
+        source: 'admin',
+        status: 'approved',
+        amounts: Object.fromEntries(
+          feeNames.map((name) => [name, Number(receiptAmounts[name]) || 0]),
+        ),
+        totalAmount: Number(receiptTotal.toFixed(2)),
+        paymentMode: req.body.paymentMode || 'cash',
+        paidDate: req.body.paidDate ? new Date(req.body.paidDate) : new Date(),
+        remarks: req.body.remarks?.trim() || '',
+        submittedBy: req.user._id,
+        verifiedBy: req.user._id,
+        verifiedAt: new Date(),
+      })
+    } else if (newTotal === 0) {
+      // Allow zeroing payments without requiring a receipt number.
+    }
+
+    if (!user.studentServices) user.studentServices = {}
     const paidAmounts = {
       academicPaid: req.body.paid.academic,
       hostelPaid: req.body.paid.hostel,
@@ -720,11 +846,313 @@ async function updateStudentSemesterFees(req, res, next) {
     user.studentServices.semesterFees = semesterFees
     await user.save()
 
+    const receipts = await FeeReceipt.find({ student: user._id })
+      .populate('verifiedBy', 'name')
+      .sort({ paidDate: -1, createdAt: -1 })
+      .lean()
+
     return res.json({
-      message: `Semester ${semester} fee payments updated.`,
+      message: createdReceipt
+        ? `Semester ${semester} payment recorded under receipt ${createdReceipt.receiptNo}.`
+        : `Semester ${semester} fee payments updated.`,
       services: getStudentServices(user),
+      receipt: createdReceipt,
+      receipts,
     })
   } catch (error) {
+    if (error?.code === 11000 && error.keyPattern?.receiptNo) {
+      return res.status(409).json({
+        message: 'This receipt number already exists. Offline receipt numbers must be unique.',
+      })
+    }
+    return next(error)
+  }
+}
+
+async function submitMyFeeClaim(req, res, next) {
+  try {
+    const semester = Number(req.body.semester)
+    const requestType = req.body.requestType
+    const receiptNo = normalizeReceiptNo(req.body.receiptNo)
+    const rawAmounts = req.body.amounts || {}
+    const amounts = Object.fromEntries(
+      feeNames.map((name) => [name, Math.max(0, Number(rawAmounts[name]) || 0)]),
+    )
+    const totalAmount = Number(
+      feeNames.reduce((sum, name) => sum + amounts[name], 0).toFixed(2),
+    )
+
+    const currentFees = getSemesterFees(req.user, semester)
+    if (requestType === 'receipt_claim') {
+      if (!receiptNo) {
+        return res.status(400).json({ message: 'Enter your unique offline fee receipt number.' })
+      }
+      if (totalAmount <= 0) {
+        return res.status(400).json({ message: 'Enter the paid fee amount shown on your offline receipt.' })
+      }
+      const exceeds = feeNames.find((name) => amounts[name] > currentFees.fees[name].balance)
+      if (exceeds) {
+        return res.status(400).json({
+          message: `Claimed ${exceeds} amount exceeds the Semester ${semester} unpaid balance of ₹${currentFees.fees[exceeds].balance}.`,
+        })
+      }
+    }
+
+    if (receiptNo) {
+      const existing = await FeeReceipt.findOne({
+        receiptNo,
+        status: { $in: ['pending', 'approved'] },
+      }).select('_id status').lean()
+      if (existing) {
+        return res.status(409).json({
+          message: `Receipt number "${receiptNo}" is already recorded or pending verification.`,
+        })
+      }
+    }
+
+    const created = await FeeReceipt.create({
+      ...(receiptNo ? { receiptNo } : {}),
+      student: req.user._id,
+      semester,
+      requestType,
+      source: 'student_claim',
+      status: 'pending',
+      amounts,
+      totalAmount,
+      paymentMode: req.body.paymentMode || 'cash',
+      paidDate: req.body.paidDate ? new Date(req.body.paidDate) : new Date(),
+      remarks: req.body.remarks?.trim() || '',
+      submittedBy: req.user._id,
+    })
+
+    const admins = await User.find({ role: 'superadmin', isActive: true }).select('_id').lean()
+    await dispatchNotificationSafe(
+      admins.map((item) => item._id),
+      {
+        title: requestType === 'receipt_claim'
+          ? `Fee Receipt Verification · ${req.user.rollNo || req.user.name}`
+          : `Fee Query Raised · ${req.user.rollNo || req.user.name}`,
+        message: receiptNo
+          ? `${req.user.name} submitted offline receipt ${receiptNo} for Semester ${semester} (₹${totalAmount}).`
+          : `${req.user.name} raised a fee discrepancy query for Semester ${semester}.`,
+        linkPath: '/dashboard/superadmin/fees-hostel',
+        metadata: { receiptId: String(created._id), semester },
+      },
+    )
+
+    return res.status(201).json({
+      message: requestType === 'receipt_claim'
+        ? `Offline receipt ${receiptNo} submitted for admin verification.`
+        : 'Your fee request has been sent to the accounts office.',
+      receipt: created,
+    })
+  } catch (error) {
+    if (error?.code === 11000 && error.keyPattern?.receiptNo) {
+      return res.status(409).json({
+        message: 'This receipt number is already recorded or awaiting verification.',
+      })
+    }
+    return next(error)
+  }
+}
+
+async function listFeeReceipts(req, res, next) {
+  try {
+    const filter = {}
+    if (req.query.status && req.query.status !== 'all') {
+      filter.status = req.query.status
+    }
+    if (req.query.source && req.query.source !== 'all') {
+      filter.source = req.query.source
+    }
+    if (req.query.semester) {
+      filter.semester = Number(req.query.semester)
+    }
+    if (req.query.studentId) {
+      filter.student = req.query.studentId
+    }
+
+    const search = req.query.search?.trim()
+    if (search) {
+      const escaped = escapeSearchRegex(search)
+      const matchingStudents = await User.find({
+        role: 'student',
+        $or: [
+          { name: { $regex: escaped, $options: 'i' } },
+          { rollNo: { $regex: escaped, $options: 'i' } },
+          { email: { $regex: escaped, $options: 'i' } },
+        ],
+      }).distinct('_id')
+      filter.$or = [
+        { receiptNo: { $regex: escaped, $options: 'i' } },
+        { remarks: { $regex: escaped, $options: 'i' } },
+        ...(matchingStudents.length ? [{ student: { $in: matchingStudents } }] : []),
+      ]
+    }
+
+    const [receipts, pendingCount] = await Promise.all([
+      FeeReceipt.find(filter)
+        .populate({
+          path: 'student',
+          select: 'name rollNo email department class startingYear studentServices',
+          populate: [
+            { path: 'department', select: 'name code' },
+            { path: 'class', select: 'name semester section' },
+          ],
+        })
+        .populate('verifiedBy', 'name')
+        .sort({ status: 1, createdAt: -1 })
+        .limit(200)
+        .lean(),
+      FeeReceipt.countDocuments({ status: 'pending' }),
+    ])
+
+    return res.json({ receipts, pendingCount })
+  } catch (error) {
+    return next(error)
+  }
+}
+
+async function reviewFeeReceipt(req, res, next) {
+  try {
+    const receipt = await FeeReceipt.findById(req.params.receiptId)
+    if (!receipt) {
+      return res.status(404).json({ message: 'Fee receipt request not found.' })
+    }
+    if (receipt.status !== 'pending') {
+      return res.status(400).json({ message: 'This fee request has already been reviewed.' })
+    }
+
+    const { action } = req.body
+    const adminRemarks = req.body.adminRemarks?.trim() || ''
+
+    if (action === 'reject') {
+      receipt.status = 'rejected'
+      receipt.adminRemarks = adminRemarks || 'Rejected after accounts verification.'
+      receipt.verifiedBy = req.user._id
+      receipt.verifiedAt = new Date()
+      await receipt.save()
+
+      await dispatchNotificationSafe([receipt.student], {
+        title: `Fee Request Rejected · Semester ${receipt.semester}`,
+        message: receipt.adminRemarks,
+        linkPath: '/dashboard/student/fees',
+        metadata: { receiptId: String(receipt._id), semester: receipt.semester },
+      })
+
+      return res.json({ message: 'Fee receipt request rejected.', receipt })
+    }
+
+    const finalReceiptNo = normalizeReceiptNo(req.body.receiptNo || receipt.receiptNo)
+    if (!finalReceiptNo) {
+      return res.status(400).json({
+        message: 'Enter or confirm the unique offline receipt number before marking this request paid.',
+      })
+    }
+
+    const duplicate = await FeeReceipt.findOne({
+      _id: { $ne: receipt._id },
+      receiptNo: finalReceiptNo,
+      status: { $in: ['pending', 'approved'] },
+    }).select('_id').lean()
+    if (duplicate) {
+      return res.status(409).json({
+        message: `Receipt number "${finalReceiptNo}" is already used by another receipt.`,
+      })
+    }
+
+    const student = await User.findOne({ _id: receipt.student, role: 'student' })
+    if (!student) {
+      return res.status(404).json({ message: 'Student account for this receipt was not found.' })
+    }
+
+    const rawAmounts = req.body.amounts || receipt.amounts || {}
+    const approvedAmounts = Object.fromEntries(
+      feeNames.map((name) => [name, Math.max(0, Number(rawAmounts[name]) || 0)]),
+    )
+    const approvedTotal = Number(
+      feeNames.reduce((sum, name) => sum + approvedAmounts[name], 0).toFixed(2),
+    )
+    if (approvedTotal <= 0) {
+      return res.status(400).json({
+        message: 'Approved fee payment total must be greater than ₹0.',
+      })
+    }
+
+    const currentFees = getSemesterFees(student, receipt.semester)
+    const updatedPaid = {}
+    for (const name of feeNames) {
+      updatedPaid[name] = Number((currentFees.fees[name].paid + approvedAmounts[name]).toFixed(2))
+      if (updatedPaid[name] > currentFees.fees[name].amount) {
+        return res.status(400).json({
+          message: `Applying ₹${approvedAmounts[name]} to ${name} exceeds Semester ${receipt.semester} fee due of ₹${currentFees.fees[name].amount} (remaining ₹${currentFees.fees[name].balance}).`,
+        })
+      }
+    }
+
+    receipt.receiptNo = finalReceiptNo
+    receipt.amounts = approvedAmounts
+    receipt.totalAmount = approvedTotal
+    receipt.status = 'approved'
+    receipt.adminRemarks = adminRemarks || 'Verified against offline fee register.'
+    receipt.verifiedBy = req.user._id
+    receipt.verifiedAt = new Date()
+    await receipt.save()
+
+    try {
+      if (!student.studentServices) student.studentServices = {}
+      const semesterFees = (student.studentServices.semesterFees || []).map((item) =>
+        item.toObject ? item.toObject() : { ...item },
+      )
+      const record = semesterFees.find((item) => item.semester === receipt.semester)
+      const paidFields = {
+        academicPaid: updatedPaid.academic,
+        hostelPaid: updatedPaid.hostel,
+        transportationPaid: updatedPaid.transportation,
+        examPaid: updatedPaid.exam,
+      }
+      const assessedFields = {
+        assessedAcademic: currentFees.fees.academic.amount,
+        assessedHostel: currentFees.fees.hostel.amount,
+        assessedTransportation: currentFees.fees.transportation.amount,
+        assessedExam: currentFees.fees.exam.amount,
+      }
+      if (record) {
+        Object.assign(record, paidFields)
+        for (const [field, amount] of Object.entries(assessedFields)) {
+          if (record[field] === undefined) record[field] = amount
+        }
+      } else {
+        semesterFees.push({ semester: receipt.semester, ...paidFields, ...assessedFields })
+      }
+      student.studentServices.semesterFees = semesterFees
+      await student.save()
+    } catch (studentSaveError) {
+      receipt.status = 'pending'
+      receipt.verifiedBy = undefined
+      receipt.verifiedAt = undefined
+      await receipt.save()
+      throw studentSaveError
+    }
+
+    await dispatchNotificationSafe([student._id], {
+      title: `Fee Receipt Verified · ${finalReceiptNo}`,
+      message: `Your Semester ${receipt.semester} fee payment of ₹${approvedTotal} (Receipt ${finalReceiptNo}) has been marked paid.`,
+      linkPath: '/dashboard/student/fees',
+      metadata: { receiptId: String(receipt._id), semester: receipt.semester },
+    })
+
+    return res.json({
+      message: `Receipt ${finalReceiptNo} verified and Semester ${receipt.semester} marked paid.`,
+      receipt,
+      services: getStudentServices(student),
+    })
+  } catch (error) {
+    if (error?.code === 11000 && error.keyPattern?.receiptNo) {
+      return res.status(409).json({
+        message: 'This receipt number already exists. Offline receipt numbers must be unique.',
+      })
+    }
     return next(error)
   }
 }
@@ -750,12 +1178,16 @@ async function getStudentProfileSummary(req, res, next) {
       }
     }
 
-    const [settings, markRecords] = await Promise.all([
+    const [settings, markRecords, receipts] = await Promise.all([
       getMarksSettings(),
       Marks.find({ student: student._id })
         .populate('subject', 'name code type isLab credits totalMarks internalMax externalMax')
         .populate('class', 'name semester section academicYear')
         .sort({ semester: 1, academicYear: -1 })
+        .lean(),
+      FeeReceipt.find({ student: student._id })
+        .populate('verifiedBy', 'name')
+        .sort({ paidDate: -1, createdAt: -1 })
         .lean(),
     ])
 
@@ -823,6 +1255,7 @@ async function getStudentProfileSummary(req, res, next) {
     return res.json({
       student: formattedStudent,
       services,
+      receipts,
       performance,
       semesterResults,
       passingPercentage: settings.passingPercentage,
@@ -843,6 +1276,9 @@ module.exports = {
   uploadStudentsCsv,
   assignClassAdvisor,
   getMyStudentServices,
+  submitMyFeeClaim,
+  listFeeReceipts,
+  reviewFeeReceipt,
   updateStudentServices,
   updateStudentSemesterFees,
   getStudentProfileSummary,

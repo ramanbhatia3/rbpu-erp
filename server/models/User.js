@@ -100,6 +100,16 @@ const userSchema = new mongoose.Schema(
       },
       hostelRoom: { type: String, trim: true, maxlength: 30, default: '' },
       usesTransport: { type: Boolean, default: false },
+      feeCategory: {
+        type: String,
+        enum: ['standard', 'no_father', 'no_parent'],
+        default: 'standard',
+      },
+      feeDiscountPercent: {
+        type: Number,
+        enum: [0, 10, 20],
+        default: 0,
+      },
       semesterFees: { type: [semesterFeeSchema], default: [] },
     },
     isFirstLogin: {

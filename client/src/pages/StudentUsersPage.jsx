@@ -13,7 +13,7 @@ import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Table from '../components/ui/Table'
 import { getSemesterTerm } from '../utils/classDisplay'
-import { formatCurrency, getHostelLabel } from '../utils/studentServices'
+import { formatCurrency, getFeePlanLabel, getHostelLabel } from '../utils/studentServices'
 
 const blankForm = {
   name: '',
@@ -743,6 +743,9 @@ function StudentUsersPage({ readOnly = false }) {
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8a919e]">
                       Assessed {formatCurrency(feeTotals.total)} · Due {formatCurrency(feeTotals.balance)}
+                    </p>
+                    <p className="mt-1 text-[11px] font-medium text-blue-700 dark:text-blue-400">
+                      Plan: {getFeePlanLabel(profileSummary.services)}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-[#242730] dark:bg-[#15171c]">

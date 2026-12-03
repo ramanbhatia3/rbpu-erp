@@ -4,6 +4,13 @@ const { body, param, query } = require('express-validator')
 const userController = require('../controllers/userController')
 const { protect, authorizeRoles } = require('../middleware/authMiddleware')
 const checkValidation = require('../utils/authValidation')
+const {
+  FEE_CATEGORY_KEYS,
+  FEE_DISCOUNT_PERCENTS,
+  PAYMENT_MODES,
+} = require('../utils/studentServices')
+
+const receiptNoFormat = /^[A-Za-z0-9/_-]+$/
 
 const router = express.Router()
 const superadminOnly = [protect, authorizeRoles('superadmin')]
@@ -43,6 +50,69 @@ router.get(
   protect,
   authorizeRoles('student'),
   userController.getMyStudentServices,
+)
+
+router.post(
+  '/me/fee-claims',
+  protect,
+  authorizeRoles('student'),
+  body('semester')
+    .isInt({ min: 1, max: 8 })
+    .withMessage('Semester must be between 1 and 8.')
+    .toInt(),
+  body('requestType')
+    .isIn(['receipt_claim', 'fee_complaint'])
+    .withMessage('Request type must be an offline receipt claim or fee complaint.'),
+  body('receiptNo')
+    .if(body('requestType').equals('receipt_claim'))
+    .isString()
+    .trim()
+    .isLength({ min: 3, max: 60 })
+    .withMessage('Receipt number must be between 3 and 60 characters.')
+    .matches(receiptNoFormat)
+    .withMessage('Receipt number may only use letters, numbers, -, _, and /.'),
+  body('receiptNo')
+    .if(body('requestType').equals('fee_complaint'))
+    .optional({ values: 'falsy' })
+    .isString()
+    .trim()
+    .isLength({ min: 3, max: 60 })
+    .withMessage('Receipt number must be between 3 and 60 characters.')
+    .matches(receiptNoFormat)
+    .withMessage('Receipt number may only use letters, numbers, -, _, and /.'),
+  body('amounts').optional().isObject().withMessage('Fee amounts must be an object.'),
+  ...['academic', 'hostel', 'transportation', 'exam'].map((fee) =>
+    body(`amounts.${fee}`)
+      .optional()
+      .isFloat({ min: 0, max: 500000 })
+      .withMessage(`${fee} amount must be between 0 and 500000.`)
+      .toFloat(),
+  ),
+  body('paymentMode')
+    .optional()
+    .isIn(PAYMENT_MODES)
+    .withMessage('Choose a valid offline payment mode.'),
+  body('paidDate')
+    .optional({ values: 'falsy' })
+    .isISO8601()
+    .withMessage('Enter a valid receipt payment date.'),
+  body('remarks')
+    .if(body('requestType').equals('fee_complaint'))
+    .isString()
+    .trim()
+    .notEmpty()
+    .withMessage('Describe your fee complaint or discrepancy.')
+    .isLength({ max: 500 })
+    .withMessage('Remarks must be 500 characters or fewer.'),
+  body('remarks')
+    .if(body('requestType').equals('receipt_claim'))
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Remarks must be 500 characters or fewer.'),
+  checkValidation,
+  userController.submitMyFeeClaim,
 )
 
 router.get(
@@ -85,6 +155,49 @@ router.put(
 )
 
 router.get(
+  '/fee-receipts',
+  ...superadminOnly,
+  query('status').optional().isIn(['pending', 'approved', 'rejected', 'all']).withMessage('Status filter is invalid.'),
+  query('source').optional().isIn(['admin', 'student_claim', 'all']).withMessage('Source filter is invalid.'),
+  query('semester').optional({ values: 'falsy' }).isInt({ min: 1, max: 8 }).withMessage('Semester must be between 1 and 8.').toInt(),
+  query('studentId').optional({ values: 'falsy' }).isMongoId().withMessage('Student ID is invalid.'),
+  query('search').optional().trim().isLength({ max: 100 }),
+  checkValidation,
+  userController.listFeeReceipts,
+)
+
+router.patch(
+  '/fee-receipts/:receiptId/review',
+  ...superadminOnly,
+  param('receiptId').isMongoId().withMessage('Receipt ID is invalid.'),
+  body('action').isIn(['approve', 'reject']).withMessage('Action must be approve or reject.'),
+  body('receiptNo')
+    .optional({ values: 'falsy' })
+    .isString()
+    .trim()
+    .isLength({ min: 3, max: 60 })
+    .withMessage('Receipt number must be between 3 and 60 characters.')
+    .matches(receiptNoFormat)
+    .withMessage('Receipt number may only use letters, numbers, -, _, and /.'),
+  body('amounts').optional().isObject().withMessage('Fee amounts must be an object.'),
+  ...['academic', 'hostel', 'transportation', 'exam'].map((fee) =>
+    body(`amounts.${fee}`)
+      .optional()
+      .isFloat({ min: 0, max: 500000 })
+      .withMessage(`${fee} amount must be between 0 and 500000.`)
+      .toFloat(),
+  ),
+  body('adminRemarks')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Admin remarks must be 500 characters or fewer.'),
+  checkValidation,
+  userController.reviewFeeReceipt,
+)
+
+router.get(
   '/:id/profile-summary',
   ...canReadDirectory,
   param('id').isMongoId().withMessage('User ID is invalid.'),
@@ -100,9 +213,11 @@ router.patch(
     value && (
       Object.hasOwn(value, 'hostel') ||
       Object.hasOwn(value, 'hostelRoom') ||
-      Object.hasOwn(value, 'usesTransport')
+      Object.hasOwn(value, 'usesTransport') ||
+      Object.hasOwn(value, 'feeCategory') ||
+      Object.hasOwn(value, 'feeDiscountPercent')
     ),
-  ).withMessage('Provide a hostel, room, or transport assignment to update.'),
+  ).withMessage('Provide a hostel, room, transport, fee plan, or discount setting to update.'),
   body('hostel')
     .optional({ nullable: true })
     .isIn(['', 'girls-hostel-a', 'girls-hostel-b', 'boys-hostel-a', 'boys-hostel-b'])
@@ -118,6 +233,16 @@ router.patch(
     .trim()
     .isLength({ max: 30 })
     .withMessage('Hostel room must be 30 characters or fewer.'),
+  body('feeCategory')
+    .optional()
+    .isIn(FEE_CATEGORY_KEYS)
+    .withMessage('Choose Standard, No Father, or No Parent fee plan.'),
+  body('feeDiscountPercent')
+    .optional()
+    .isInt()
+    .custom((val) => FEE_DISCOUNT_PERCENTS.includes(Number(val)))
+    .withMessage('Fee discount must be 0%, 10%, or 20%.')
+    .toInt(),
   checkValidation,
   userController.updateStudentServices,
 )
@@ -133,10 +258,32 @@ router.patch(
   body('paid').isObject().withMessage('Provide paid amounts for all fee types.'),
   ...['academic', 'hostel', 'transportation', 'exam'].map((fee) =>
     body(`paid.${fee}`)
-      .isFloat({ min: 0, max: 100000 })
-      .withMessage(`${fee} paid amount must be between 0 and 100000.`)
+      .isFloat({ min: 0, max: 500000 })
+      .withMessage(`${fee} paid amount must be between 0 and 500000.`)
       .toFloat(),
   ),
+  body('receiptNo')
+    .optional({ values: 'falsy' })
+    .isString()
+    .trim()
+    .isLength({ min: 3, max: 60 })
+    .withMessage('Receipt number must be between 3 and 60 characters.')
+    .matches(receiptNoFormat)
+    .withMessage('Receipt number may only use letters, numbers, -, _, and /.'),
+  body('paymentMode')
+    .optional()
+    .isIn(PAYMENT_MODES)
+    .withMessage('Choose a valid offline payment mode.'),
+  body('paidDate')
+    .optional({ values: 'falsy' })
+    .isISO8601()
+    .withMessage('Enter a valid receipt payment date.'),
+  body('remarks')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 500 })
+    .withMessage('Remarks must be 500 characters or fewer.'),
   checkValidation,
   userController.updateStudentSemesterFees,
 )
