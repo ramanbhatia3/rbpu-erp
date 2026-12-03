@@ -294,4 +294,4 @@ async function deleteEvent(req, res, next) {
   }
 }
 
-module.exports = { listEvents, createEvent, updateEvent, deleteEvent }
+module.exports = { getRelevantFilter, listEvents, createEvent, updateEvent, deleteEvent }

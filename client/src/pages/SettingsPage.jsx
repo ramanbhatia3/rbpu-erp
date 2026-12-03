@@ -406,7 +406,7 @@ function SettingsPage() {
                   {settings.currentAcademicYear}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-[#8a919e]">
-                  Calculated automatically for the July–June academic cycle.
+                  Calculated automatically for the August–July academic cycle (Odd: 1 Aug–10 Jan · Even: 11 Jan–31 Jul).
                 </p>
               </div>
             </div>

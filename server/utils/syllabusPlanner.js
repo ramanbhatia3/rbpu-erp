@@ -47,13 +47,13 @@ function getSemesterDateWindow(semester, academicYear, settings = {}) {
   if (isOdd) {
     return {
       semesterStartDate: `${startYear}-08-01`,
-      semesterEndDate: `${startYear}-11-30`,
+      semesterEndDate: `${startYear + 1}-01-10`,
     }
   }
 
   return {
-    semesterStartDate: `${startYear + 1}-01-05`,
-    semesterEndDate: `${startYear + 1}-05-15`,
+    semesterStartDate: `${startYear + 1}-01-11`,
+    semesterEndDate: `${startYear + 1}-07-31`,
   }
 }
 

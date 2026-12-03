@@ -12,12 +12,14 @@ import Modal from '../components/ui/Modal'
 import Select from '../components/ui/Select'
 import Table from '../components/ui/Table'
 import useAuth from '../context/useAuth'
-import { getSemesterTerm } from '../utils/classDisplay'
+import { getActiveSemesterTerm, getActiveTermSemesters, getSemesterTerm } from '../utils/classDisplay'
+
+const activeTermSemesters = getActiveTermSemesters()
 
 const blankForm = {
   name: '',
   department: '',
-  semester: '1',
+  semester: String(activeTermSemesters[0] || 1),
   section: '',
 }
 
@@ -218,8 +220,8 @@ function ClassesPage() {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-[#f1f3f6]">Classes</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-[#8a919e]">
             {canManage
-              ? 'Create one class for each program semester (1–8), then assign that semester’s subjects to the class.'
-              : 'Program classes and their semester-specific subjects.'}
+              ? `Showing active ${getActiveSemesterTerm() === 'even' ? 'Even semesters (2, 4, 6, 8 · 11 Jan–31 Jul)' : 'Odd semesters (1, 3, 5, 7 · 1 Aug–10 Jan)'}.`
+              : `Program classes for the active ${getActiveSemesterTerm() === 'even' ? 'Even' : 'Odd'} semester term.`}
           </p>
         </div>
         {canManage && <Button className="w-full sm:w-auto" onClick={openCreate}>Add Class</Button>}
@@ -312,9 +314,9 @@ function ClassesPage() {
             name="semester"
             value={form.semester}
             onChange={updateForm}
-            options={Array.from({ length: 8 }, (_, index) => ({
-              value: String(index + 1),
-              label: `Semester ${index + 1} · ${getSemesterTerm(index + 1)}`,
+            options={activeTermSemesters.map((sem) => ({
+              value: String(sem),
+              label: `Semester ${sem} · ${getSemesterTerm(sem)}`,
             }))}
           />
           {!editingClass && (

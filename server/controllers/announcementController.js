@@ -182,93 +182,103 @@ function buildAudienceRoleCondition(role) {
   }
 }
 
+async function buildAnnouncementListFilter(user) {
+  const role = user.role
+  if (role === 'superadmin') return {}
+
+  if (role === 'hod') {
+    const hodDeptId = getDeptId(user)
+    const [deptClassIds, facultyClassIds] = await Promise.all([
+      hodDeptId
+        ? Class.find({ department: hodDeptId }).distinct('_id').then((ids) => ids.map(getId))
+        : Promise.resolve([]),
+      getFacultyClassIds(user._id),
+    ])
+    const classIds = [...new Set([...deptClassIds, ...facultyClassIds])]
+
+    const scopeBranches = [{ visibility: 'university' }]
+    if (hodDeptId) {
+      scopeBranches.push({ visibility: 'department', department: hodDeptId })
+    }
+    if (classIds.length) {
+      scopeBranches.push({ visibility: 'class', class: { $in: classIds } })
+    }
+
+    return {
+      $or: [
+        { createdBy: user._id },
+        {
+          $and: [
+            buildAudienceRoleCondition('hod'),
+            { $or: scopeBranches },
+          ],
+        },
+      ],
+    }
+  }
+
+  if (role === 'teacher') {
+    const classIds = await getFacultyClassIds(user._id)
+    const scopeBranches = [{ visibility: 'university' }]
+
+    if (user.department) {
+      scopeBranches.push({
+        visibility: 'department',
+        department: user.department,
+      })
+    }
+    if (classIds.length) {
+      scopeBranches.push({
+        visibility: 'class',
+        class: { $in: classIds },
+      })
+    }
+
+    return {
+      $or: [
+        { createdBy: user._id },
+        {
+          $and: [
+            buildAudienceRoleCondition('teacher'),
+            { $or: scopeBranches },
+          ],
+        },
+      ],
+    }
+  }
+
+  if (role === 'student') {
+    const scopeBranches = [{ visibility: 'university' }]
+
+    if (user.department) {
+      scopeBranches.push({
+        visibility: 'department',
+        department: user.department,
+      })
+    }
+    if (user.class) {
+      scopeBranches.push({
+        visibility: 'class',
+        class: user.class,
+      })
+    }
+
+    return {
+      $and: [
+        buildAudienceRoleCondition('student'),
+        { $or: scopeBranches },
+      ],
+    }
+  }
+
+  if (!isFacultyRole(role)) return null
+  return {}
+}
+
 async function listAnnouncements(req, res, next) {
   try {
-    let filter = {}
-    const role = req.user.role
-
-    if (role === 'superadmin') {
-      filter = {}
-    } else if (role === 'hod') {
-      const hodDeptId = getDeptId(req.user)
-      const [deptClassIds, facultyClassIds] = await Promise.all([
-        hodDeptId
-          ? Class.find({ department: hodDeptId }).distinct('_id').then((ids) => ids.map(getId))
-          : Promise.resolve([]),
-        getFacultyClassIds(req.user._id),
-      ])
-      const classIds = [...new Set([...deptClassIds, ...facultyClassIds])]
-
-      const scopeBranches = [{ visibility: 'university' }]
-      if (hodDeptId) {
-        scopeBranches.push({ visibility: 'department', department: hodDeptId })
-      }
-      if (classIds.length) {
-        scopeBranches.push({ visibility: 'class', class: { $in: classIds } })
-      }
-
-      filter = {
-        $or: [
-          { createdBy: req.user._id },
-          {
-            $and: [
-              buildAudienceRoleCondition('hod'),
-              { $or: scopeBranches },
-            ],
-          },
-        ],
-      }
-    } else if (role === 'teacher') {
-      const classIds = await getFacultyClassIds(req.user._id)
-      const scopeBranches = [{ visibility: 'university' }]
-
-      if (req.user.department) {
-        scopeBranches.push({
-          visibility: 'department',
-          department: req.user.department,
-        })
-      }
-      if (classIds.length) {
-        scopeBranches.push({
-          visibility: 'class',
-          class: { $in: classIds },
-        })
-      }
-
-      filter = {
-        $or: [
-          { createdBy: req.user._id },
-          {
-            $and: [
-              buildAudienceRoleCondition('teacher'),
-              { $or: scopeBranches },
-            ],
-          },
-        ],
-      }
-    } else if (role === 'student') {
-      const scopeBranches = [{ visibility: 'university' }]
-
-      if (req.user.department) {
-        scopeBranches.push({
-          visibility: 'department',
-          department: req.user.department,
-        })
-      }
-      if (req.user.class) {
-        scopeBranches.push({
-          visibility: 'class',
-          class: req.user.class,
-        })
-      }
-
-      filter = {
-        $and: [
-          buildAudienceRoleCondition('student'),
-          { $or: scopeBranches },
-        ],
-      }
-    } else if (!isFacultyRole(role)) {
+    const filter = await buildAnnouncementListFilter(req.user)
+    if (!filter) {
       return res.status(403).json({ message: 'You do not have permission.' })
     }
 
@@ -286,4 +296,4 @@ async function listAnnouncements(req, res, next) {
   }
 }
 
-module.exports = { createAnnouncement, listAnnouncements }
+module.exports = { buildAnnouncementListFilter, createAnnouncement, listAnnouncements }

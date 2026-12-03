@@ -25,8 +25,13 @@ function getStudentAcademicProgress(startingYear, date = new Date()) {
     }
   }
 
-  const termNumber =
-    2 * (date.getFullYear() - year) + (date.getMonth() >= 6 ? 1 : 0)
+  // Odd semester: 1 Aug – 10 Jan; Even semester: 11 Jan – 31 July.
+  const calYear = date.getFullYear()
+  const calMonth = date.getMonth() + 1
+  const calDay = date.getDate()
+  const isEven = (calMonth === 1 && calDay >= 11) || (calMonth >= 2 && calMonth <= 7)
+  const cycleStartYear = calMonth >= 8 ? calYear : calYear - 1
+  const termNumber = 2 * (cycleStartYear - year) + (isEven ? 2 : 1)
 
   if (termNumber > 8) {
     return {

@@ -10,6 +10,7 @@ const {
   inferRoomTypeForSubject,
   normalizeRoomType,
 } = require('../utils/roomTypes')
+const { getActiveTermSemesters } = require('../utils/academicYear')
 const { FACULTY_ROLES, getDeptId, isHodRole } = require('../utils/roles')
 
 function getTeacherScope(req) {
@@ -68,7 +69,14 @@ async function listSubjects(req, res, next) {
     const filter = getTeacherScope(req)
 
     if (req.query.department && !isHodRole(req.user.role)) filter.department = req.query.department
-    if (req.query.class) filter.class = req.query.class
+    if (req.query.class) {
+      filter.class = req.query.class
+    } else if (req.query.term !== 'all') {
+      const activeClassIds = await Class.find({
+        semester: { $in: getActiveTermSemesters() },
+      }).distinct('_id')
+      filter.class = { $in: activeClassIds }
+    }
 
     const subjects = await Subject.find(filter)
       .populate('department', 'name code')

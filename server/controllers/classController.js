@@ -6,7 +6,7 @@ const User = require('../models/User')
 const Attendance = require('../models/Attendance')
 const Marks = require('../models/Marks')
 const Timetable = require('../models/Timetable')
-const { getCurrentAcademicYear } = require('../utils/academicYear')
+const { getActiveTermSemesters, getCurrentAcademicYear } = require('../utils/academicYear')
 const { getDeptId, isHodRole } = require('../utils/roles')
 
 async function getTeacherScope(req) {
@@ -55,6 +55,8 @@ async function listClasses(req, res, next) {
     }
     if (req.query.semester) {
       filter.semester = Number(req.query.semester)
+    } else if (req.query.term !== 'all') {
+      filter.semester = { $in: getActiveTermSemesters() }
     }
     const classes = await Class.find(filter)
       .populate('department', 'name code')

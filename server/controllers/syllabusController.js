@@ -9,7 +9,7 @@ const Timetable = require('../models/Timetable')
 const TimetableConfiguration = require('../models/TimetableConfiguration')
 const { createNotificationsForUsers } = require('../utils/notifications')
 const { emitToRooms } = require('../socket')
-const { getCurrentAcademicYear } = require('../utils/academicYear')
+const { getActiveTermSemesters, getCurrentAcademicYear } = require('../utils/academicYear')
 const { getDeptId, isFacultyRole, isHodRole } = require('../utils/roles')
 const {
   calculateSemesterLecturePlan,
@@ -426,9 +426,64 @@ async function listSyllabi(req, res, next) {
       })
       .sort({ createdAt: -1 })
 
-    return res.json({ syllabi })
+    const activeSemesters = new Set(getActiveTermSemesters())
+    const visibleSyllabi = (!req.query.class && req.query.term !== 'all' && req.user.role !== 'student')
+      ? syllabi.filter((item) => !item.class?.semester || activeSemesters.has(Number(item.class.semester)))
+      : syllabi
+
+    return res.json({ syllabi: visibleSyllabi })
   } catch (error) {
     return next(error)
+  }
+}
+
+function evaluateLecturePlanProgress(
+  plan,
+  {
+    allHolidays = [],
+    workingDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+  } = {},
+) {
+  const classIdStr = getId(plan.class)
+  const deptIdStr = getId(plan.department)
+  const relevantHolidays = allHolidays.filter(
+    (ev) =>
+      ev.visibility === 'university' ||
+      (ev.visibility === 'department' && getId(ev.department) === deptIdStr) ||
+      (ev.visibility === 'class' && getId(ev.class) === classIdStr),
+  )
+
+  let expectedCompletedByToday = 0
+  try {
+    const currentCalc = calculateSemesterLecturePlan({
+      semesterStartDate: plan.semesterStartDate,
+      semesterEndDate: plan.semesterEndDate,
+      workingDays,
+      nonTeachingEvents: relevantHolidays,
+      requiredHours: plan.requiredHours,
+      minimumLecturesOverride: plan.minimumLectures,
+      lectureDurationMinutes: plan.lectureDurationMinutes,
+    })
+    expectedCompletedByToday = currentCalc.expectedCompletedByToday
+  } catch {
+    expectedCompletedByToday = 0
+  }
+
+  const completedLectures = plan.completedLectures || 0
+  const remainingLectures = Math.max(0, plan.minimumLectures - completedLectures)
+  const completionPercentage = plan.minimumLectures > 0
+    ? Math.min(100, Number(((completedLectures / plan.minimumLectures) * 100).toFixed(1)))
+    : 0
+  const behindSchedule = completedLectures < expectedCompletedByToday
+  const shortfallLectures = Math.max(0, expectedCompletedByToday - completedLectures)
+
+  return {
+    expectedCompletedByToday,
+    completedLectures,
+    remainingLectures,
+    completionPercentage,
+    behindSchedule,
+    shortfallLectures,
   }
 }
 
@@ -437,7 +492,11 @@ async function getSyllabusProgress(req, res, next) {
     const filter = {}
     if (req.query.department) filter.department = req.query.department
     if (req.query.class) filter.class = req.query.class
-    if (req.query.semester) filter.semester = Number(req.query.semester)
+    if (req.query.semester) {
+      filter.semester = Number(req.query.semester)
+    } else if (!req.query.class && req.query.term !== 'all' && req.user.role !== 'student') {
+      filter.semester = { $in: getActiveTermSemesters() }
+    }
 
     if (isHodRole(req.user.role)) {
       const hodDeptId = getDeptId(req.user)
@@ -517,31 +576,8 @@ async function getSyllabusProgress(req, res, next) {
     const enrichedPlans = plans.map((plan) => {
       const planObj = plan.toObject()
       const classIdStr = getId(plan.class)
-      const deptIdStr = getId(plan.department)
       const subjectIdStr = getId(plan.subject)
-
-      const relevantHolidays = allHolidays.filter(
-        (ev) =>
-          ev.visibility === 'university' ||
-          (ev.visibility === 'department' && getId(ev.department) === deptIdStr) ||
-          (ev.visibility === 'class' && getId(ev.class) === classIdStr),
-      )
-
-      let expectedCompletedByToday = 0
-      try {
-        const currentCalc = calculateSemesterLecturePlan({
-          semesterStartDate: plan.semesterStartDate,
-          semesterEndDate: plan.semesterEndDate,
-          workingDays,
-          nonTeachingEvents: relevantHolidays,
-          requiredHours: plan.requiredHours,
-          minimumLecturesOverride: plan.minimumLectures,
-          lectureDurationMinutes: plan.lectureDurationMinutes,
-        })
-        expectedCompletedByToday = currentCalc.expectedCompletedByToday
-      } catch {
-        expectedCompletedByToday = 0
-      }
+      const metrics = evaluateLecturePlanProgress(plan, { allHolidays, workingDays })
 
       const syllabusSubjects = Array.isArray(planObj.syllabus?.subjects) && planObj.syllabus.subjects.length > 0
         ? planObj.syllabus.subjects
@@ -553,24 +589,13 @@ async function getSyllabusProgress(req, res, next) {
 
       const plannedWeeklyLectures = plannedWeeklyMap.get(`${classIdStr}:${subjectIdStr}`) || 0
       const plannedTotalLectures = Math.round(plannedWeeklyLectures * plan.availableTeachingWeeks)
-      const completedLectures = plan.completedLectures || 0
-      const remainingLectures = Math.max(0, plan.minimumLectures - completedLectures)
-      const completionPercentage = plan.minimumLectures > 0
-        ? Math.min(100, Number(((completedLectures / plan.minimumLectures) * 100).toFixed(1)))
-        : 0
-      const behindSchedule = completedLectures < expectedCompletedByToday
-      const shortfallLectures = Math.max(0, expectedCompletedByToday - completedLectures)
 
       return {
         ...planObj,
         units: matchedSyllabusSubject?.units || [],
         plannedWeeklyLectures,
         plannedTotalLectures,
-        remainingLectures,
-        completionPercentage,
-        expectedCompletedByToday,
-        behindSchedule,
-        shortfallLectures,
+        ...metrics,
       }
     })
 
@@ -758,7 +783,11 @@ async function notifyBehindScheduleTeachers(req, res, next) {
     } else if (req.body.department) {
       filter.department = req.body.department
     }
-    if (req.body.classId) filter.class = req.body.classId
+    if (req.body.classId) {
+      filter.class = req.body.classId
+    } else {
+      filter.semester = { $in: getActiveTermSemesters() }
+    }
 
     const [plans, ttConfig, allHolidays] = await Promise.all([
       SubjectLecturePlan.find(filter)
@@ -839,6 +868,7 @@ async function notifyBehindScheduleTeachers(req, res, next) {
 module.exports = {
   approveSyllabusPlan,
   calculateLectureRequirements,
+  evaluateLecturePlanProgress,
   extractSyllabus,
   getSyllabusProgress,
   listSyllabi,

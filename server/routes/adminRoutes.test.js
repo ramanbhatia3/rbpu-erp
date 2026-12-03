@@ -2,20 +2,31 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const announcementRoutes = require('./announcementRoutes')
 const classRoutes = require('./classRoutes')
+const dashboardRoutes = require('./dashboardRoutes')
 const settingsRoutes = require('./settingsRoutes')
 const syllabusRoutes = require('./syllabusRoutes')
 const timetableRoutes = require('./timetableRoutes')
 const userRoutes = require('./userRoutes')
 const announcementController = require('../controllers/announcementController')
 const classController = require('../controllers/classController')
+const dashboardController = require('../controllers/dashboardController')
 const userController = require('../controllers/userController')
 const Announcement = require('../models/Announcement')
+const Attendance = require('../models/Attendance')
 const Class = require('../models/Class')
 const Department = require('../models/Department')
+const Event = require('../models/Event')
+const Marks = require('../models/Marks')
+const Room = require('../models/Room')
+const Settings = require('../models/Settings')
 const Subject = require('../models/Subject')
+const SubjectLecturePlan = require('../models/SubjectLecturePlan')
+const TeacherLeave = require('../models/TeacherLeave')
 const Timetable = require('../models/Timetable')
+const TimetableConfiguration = require('../models/TimetableConfiguration')
 const TimetableVersion = require('../models/TimetableVersion')
 const User = require('../models/User')
+const { getActiveSemesterTerm, getActiveTermSemesters } = require('../utils/academicYear')
 const { CANONICAL_ROOM_TYPES } = require('../utils/roomTypes')
 const {
   ROLE_PRIORITY,
@@ -567,7 +578,7 @@ test('HOD routes and controllers enforce own-department isolation and read-only 
     )
     assert.equal(crossClassRes.statusCode, 403)
 
-    // Default class query for HOD scopes strictly to own department.
+    // Default class query for HOD scopes strictly to own department and active term semesters.
     const ownClassRes = createMockRes()
     await classController.listClasses(
       { user: { _id: hodId, role: 'hod', department: cseDeptId }, query: {} },
@@ -575,7 +586,10 @@ test('HOD routes and controllers enforce own-department isolation and read-only 
       (err) => { throw err },
     )
     assert.equal(ownClassRes.statusCode, 200)
-    assert.deepEqual(capturedClassFilter, { department: cseDeptId })
+    assert.deepEqual(capturedClassFilter, {
+      department: cseDeptId,
+      semester: { $in: getActiveTermSemesters() },
+    })
 
     // Cross-department class subject inspection for HOD -> 403.
     const crossSubjRes = createMockRes()
@@ -607,5 +621,183 @@ test('HOD routes and controllers enforce own-department isolation and read-only 
     Class.find = origClassFind
     Class.findById = origClassFindById
     User.find = origUserFind
+  }
+})
+
+function mockQueryChain(result) {
+  const chain = {
+    populate() { return chain },
+    select() { return chain },
+    sort() { return chain },
+    limit() { return chain },
+    distinct: async () => (Array.isArray(result) ? result : []),
+    lean: async () => result,
+    then(resolve, reject) {
+      return Promise.resolve(result).then(resolve, reject)
+    },
+  }
+  return chain
+}
+
+test('dashboardRoutes and dashboardController enforce role RBAC and return role-tailored ERP overviews', async () => {
+  for (const role of ['superadmin', 'hod', 'teacher']) {
+    assert.deepEqual(checkRouteRole(dashboardRoutes, 'get', '/overview', role), { statusCode: 200, passedNext: true })
+  }
+  assert.equal(checkRouteRole(dashboardRoutes, 'get', '/overview', 'student').statusCode, 403)
+
+  const istToday = dashboardController.getIstTodayInfo()
+  assert.match(istToday.todayIso, /^\d{4}-\d{2}-\d{2}$/)
+  assert.ok(istToday.weekday.length > 0)
+  assert.ok(istToday.startOfTodayUtc instanceof Date)
+
+  const cseDeptId = '507f1f77bcf86cd799439012'
+  const cseClassId = '507f1f77bcf86cd799439014'
+  const cseSubId = '507f1f77bcf86cd799439020'
+  const hodId = '507f1f77bcf86cd799439016'
+  const teacherId = '507f1f77bcf86cd799439017'
+  const studentId = '507f1f77bcf86cd799439019'
+
+  const originals = {
+    SettingsFindOne: Settings.findOne,
+    TtConfigFindOne: TimetableConfiguration.findOne,
+    EventFind: Event.find,
+    AnnouncementFind: Announcement.find,
+    DepartmentFind: Department.find,
+    DepartmentFindById: Department.findById,
+    ClassFind: Class.find,
+    UserFind: User.find,
+    UserCountDocuments: User.countDocuments,
+    UserFindById: User.findById,
+    SubjectFind: Subject.find,
+    RoomFind: Room.find,
+    TimetableAggregate: Timetable.aggregate,
+    TimetableFind: Timetable.find,
+    TeacherLeaveFind: TeacherLeave.find,
+    SubjectLecturePlanFind: SubjectLecturePlan.find,
+    AttendanceAggregate: Attendance.aggregate,
+    AttendanceFind: Attendance.find,
+    MarksFind: Marks.find,
+  }
+
+  const activeTerm = getActiveSemesterTerm()
+  const activeSems = getActiveTermSemesters(activeTerm)
+  const activeSem = activeSems[0]
+  const inactiveSem = activeTerm === 'odd' ? 2 : 1
+
+  try {
+    Settings.findOne = () => mockQueryChain({ attendanceThreshold: 75, currentAcademicYear: '2026-27' })
+    TimetableConfiguration.findOne = () => mockQueryChain({ workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] })
+    Event.find = () => mockQueryChain([])
+    Announcement.find = () => mockQueryChain([])
+    Department.find = () => mockQueryChain([{ _id: cseDeptId, name: 'Computer Science', code: 'CSE', hod: { _id: hodId, name: 'HOD CSE' } }])
+    Department.findById = () => mockQueryChain({ _id: cseDeptId, name: 'Computer Science', code: 'CSE', hod: { _id: hodId, name: 'HOD CSE' } })
+    Class.find = () => mockQueryChain([
+      { _id: cseClassId, name: 'BTech CSE', semester: activeSem, section: 'A', department: { _id: cseDeptId, name: 'Computer Science', code: 'CSE' }, advisor: { _id: teacherId, name: 'Prof Verma' } },
+      { _id: '507f1f77bcf86cd799439098', name: 'BTech CSE', semester: inactiveSem, section: 'A', department: { _id: cseDeptId, name: 'Computer Science', code: 'CSE' }, advisor: { _id: teacherId, name: 'Prof Verma' } },
+    ])
+    User.find = () => mockQueryChain([
+      { _id: teacherId, name: 'Prof Verma', role: 'teacher', department: cseDeptId, maxLecturesPerWeek: 20, rollNo: '23CSE01', class: cseClassId, startingYear: 2024 },
+    ])
+    User.countDocuments = async () => 2
+    User.findById = () => mockQueryChain({ _id: teacherId, maxLecturesPerWeek: 20, department: { _id: cseDeptId, name: 'Computer Science', code: 'CSE' } })
+    Subject.find = () => mockQueryChain([
+      { _id: cseSubId, name: 'Operating Systems', code: 'BTCS501', type: 'Theory', isLab: false, department: { _id: cseDeptId, name: 'Computer Science', code: 'CSE' }, class: { _id: cseClassId, name: 'BTech CSE', semester: activeSem, section: 'A' }, teacher: { _id: teacherId, name: 'Prof Verma' } },
+    ])
+    Room.find = () => mockQueryChain([{ _id: 'r1', name: 'B-315', capacity: 80, isAvailable: true }])
+    Timetable.aggregate = async () => [{ _id: cseClassId, statuses: ['published'], requiresRevalidation: false }]
+    Timetable.find = () => mockQueryChain([
+      { _id: 'tt1', classId: { _id: cseClassId, name: 'BTech CSE', semester: activeSem, section: 'A' }, subjectId: { _id: cseSubId, name: 'Operating Systems', code: 'BTCS501', isLab: false }, teacherId, roomId: { name: 'B-315' }, day: istToday.weekday, period: 1, startTime: '09:00', endTime: '09:50', status: 'published' },
+    ])
+    TeacherLeave.find = () => mockQueryChain([
+      { _id: 'lv1', teacher: { _id: teacherId, name: 'Prof Verma', department: { code: 'CSE' } }, status: 'pending', startDate: istToday.todayIso, endDate: istToday.todayIso, reason: 'Workshop', affectedSlotsCount: 2 },
+    ])
+    SubjectLecturePlan.find = () => mockQueryChain([])
+    Attendance.aggregate = async () => [{ _id: cseClassId, sessions: 2, present: 18, total: 20 }]
+    Attendance.find = () => mockQueryChain([
+      { _id: 'att1', class: cseClassId, subject: cseSubId, date: new Date(`${istToday.todayIso}T00:00:00.000Z`), lectureNo: 1, records: [{ student: studentId, status: 'absent' }] },
+    ])
+    Marks.find = () => mockQueryChain([{ class: cseClassId, subject: cseSubId, student: studentId }])
+
+    // 1. Student denied.
+    const stuRes = createMockRes()
+    await dashboardController.getDashboardOverview(
+      { user: { _id: studentId, role: 'student' } },
+      stuRes,
+      (err) => { throw err },
+    )
+    assert.equal(stuRes.statusCode, 403)
+
+    // 2. HOD without department denied cleanly.
+    const noDeptHodRes = createMockRes()
+    await dashboardController.getDashboardOverview(
+      { user: { _id: hodId, role: 'hod' } },
+      noDeptHodRes,
+      (err) => { throw err },
+    )
+    assert.equal(noDeptHodRes.statusCode, 403)
+
+    // 3. Superadmin overview excludes finance/inactive sems and includes activeTerm, announcements, and dept metrics.
+    const adminRes = createMockRes()
+    await dashboardController.getDashboardOverview(
+      { user: { _id: 'admin-1', role: 'superadmin' } },
+      adminRes,
+      (err) => { throw err },
+    )
+    assert.equal(adminRes.statusCode, 200)
+    assert.equal(adminRes.body.role, 'superadmin')
+    assert.equal(adminRes.body.activeTerm, activeTerm)
+    assert.deepEqual(adminRes.body.activeSemesters, activeSems)
+    assert.equal(adminRes.body.finance, undefined)
+    assert.equal(adminRes.body.stats.departmentsCount, 1)
+    assert.equal(adminRes.body.stats.classesCount, 1)
+    assert.equal(adminRes.body.timetableSummary.publishedClasses, 1)
+    assert.equal(adminRes.body.pendingLeaves.length, 1)
+
+    // 4. HOD overview strictly scoped to own department with classOverview, workload, and myTeaching.
+    const hodRes = createMockRes()
+    await dashboardController.getDashboardOverview(
+      { user: { _id: hodId, role: 'hod', department: cseDeptId } },
+      hodRes,
+      (err) => { throw err },
+    )
+    assert.equal(hodRes.statusCode, 200)
+    assert.equal(hodRes.body.role, 'hod')
+    assert.equal(hodRes.body.department.code, 'CSE')
+    assert.equal(hodRes.body.classOverview.length, 1)
+    assert.equal(hodRes.body.facultyWorkload.length, 1)
+
+    // 5. Teacher overview includes todaySchedule with attendanceMarkedToday check & weeklyDistribution.
+    const teacherRes = createMockRes()
+    await dashboardController.getDashboardOverview(
+      { user: { _id: teacherId, role: 'teacher', department: cseDeptId } },
+      teacherRes,
+      (err) => { throw err },
+    )
+    assert.equal(teacherRes.statusCode, 200)
+    assert.equal(teacherRes.body.role, 'teacher')
+    assert.equal(teacherRes.body.todaySchedule.length, 1)
+    assert.equal(teacherRes.body.todaySchedule[0].attendanceMarkedToday, true)
+    assert.equal(teacherRes.body.weeklyDistribution.length, 5)
+    assert.equal(teacherRes.body.subjectProgress.length, 1)
+  } finally {
+    Settings.findOne = originals.SettingsFindOne
+    TimetableConfiguration.findOne = originals.TtConfigFindOne
+    Event.find = originals.EventFind
+    Announcement.find = originals.AnnouncementFind
+    Department.find = originals.DepartmentFind
+    Department.findById = originals.DepartmentFindById
+    Class.find = originals.ClassFind
+    User.find = originals.UserFind
+    User.countDocuments = originals.UserCountDocuments
+    User.findById = originals.UserFindById
+    Subject.find = originals.SubjectFind
+    Room.find = originals.RoomFind
+    Timetable.aggregate = originals.TimetableAggregate
+    Timetable.find = originals.TimetableFind
+    TeacherLeave.find = originals.TeacherLeaveFind
+    SubjectLecturePlan.find = originals.SubjectLecturePlanFind
+    Attendance.aggregate = originals.AttendanceAggregate
+    Attendance.find = originals.AttendanceFind
+    Marks.find = originals.MarksFind
   }
 })

@@ -1,27 +1,58 @@
 import { motion } from 'motion/react'
 
-function DashboardWelcome({ title, user, subtitle }) {
+function DashboardWelcome({ title, user, subtitle, metadata = [], rightSlot = null }) {
+  const pills = metadata.length > 0 ? metadata : [{ label: 'University workspace', dot: 'emerald' }]
+
   return (
     <motion.section
-      className="flex flex-col justify-between gap-3 py-0.5 sm:flex-row sm:items-end sm:gap-5 sm:py-1"
+      className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white via-white to-blue-50/45 p-5 shadow-[0_10px_30px_rgba(30,58,98,0.05)] sm:p-6 dark:border-[#242730] dark:from-[#15171c] dark:via-[#15171c] dark:to-[#182032] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)]"
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: 'easeOut' }}
     >
-      <div className="min-w-0">
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500 sm:mb-2 sm:text-xs dark:text-[#8a919e]">
-          {title} workspace
-        </p>
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl xl:text-[2.15rem] dark:text-white">
-          Welcome back, {user.name}
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600 sm:mt-2 sm:text-base dark:text-[#b5bcc9]">
-          {subtitle}
-        </p>
-      </div>
-      <div className="hidden w-fit shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 shadow-sm sm:inline-flex dark:border-[#2b2e36] dark:bg-[#15171c] dark:text-[#d1d6e0]">
-        <span className="h-2 w-2 rounded-full bg-emerald-500" />
-        University workspace
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-14 -top-14 h-44 w-44 rounded-full bg-blue-500/[0.06] blur-2xl dark:bg-blue-500/[0.12]"
+      />
+      <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700 sm:text-xs dark:text-blue-400">
+              {title} workspace
+            </span>
+            {pills.map((pill) => (
+              <span
+                key={pill.label}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/90 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-[#2b2e36] dark:bg-[#101216] dark:text-[#d1d6e0]"
+              >
+                {pill.dot && (
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      pill.dot === 'amber'
+                        ? 'bg-amber-500'
+                        : pill.dot === 'blue'
+                          ? 'bg-blue-500'
+                          : 'bg-emerald-500'
+                    }`}
+                  />
+                )}
+                {pill.label}
+              </span>
+            ))}
+          </div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl dark:text-white">
+            Welcome back, {user.name}
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-600 dark:text-[#b5bcc9]">
+            {subtitle}
+          </p>
+        </div>
+
+        {rightSlot ? (
+          <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
+            {rightSlot}
+          </div>
+        ) : null}
       </div>
     </motion.section>
   )

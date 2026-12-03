@@ -7,7 +7,7 @@ const Timetable = require('../models/Timetable')
 const TimetableConfiguration = require('../models/TimetableConfiguration')
 const TimetableVersion = require('../models/TimetableVersion')
 const User = require('../models/User')
-const { getCurrentAcademicYear } = require('../utils/academicYear')
+const { getActiveTermSemesters, getCurrentAcademicYear } = require('../utils/academicYear')
 const {
   createNotificationsForUsers,
   getActiveStudentIdsForClass,
@@ -564,7 +564,10 @@ async function resolveTargetClasses({ classId, classIds, departmentId }) {
     return Class.find({ _id: { $in: classIds } }).sort({ semester: 1, name: 1, section: 1 })
   }
   if (departmentId) {
-    return Class.find({ department: departmentId }).sort({ semester: 1, name: 1, section: 1 })
+    return Class.find({
+      department: departmentId,
+      semester: { $in: getActiveTermSemesters() },
+    }).sort({ semester: 1, name: 1, section: 1 })
   }
   if (classId) {
     const single = await Class.findById(classId)
@@ -1174,8 +1177,13 @@ async function listFacultyTimetable(req, res, next) {
       getDefaultConfiguration(),
     ])
 
+    const activeSemesters = new Set(getActiveTermSemesters())
+    const visibleEntries = req.query.term === 'all'
+      ? entries
+      : entries.filter((entry) => !entry.classId?.semester || activeSemesters.has(Number(entry.classId.semester)))
+
     return res.json({
-      timetable: entries,
+      timetable: visibleEntries,
       configuration,
       dayTimeline: buildDayTimeline(configuration),
     })
