@@ -21,6 +21,7 @@ const blankForm = {
   department: '',
   semester: String(activeTermSemesters[0] || 1),
   section: '',
+  advisor: '',
 }
 
 function messageFrom(error, fallback) {
@@ -32,6 +33,7 @@ function ClassesPage() {
   const canManage = user.role === 'superadmin'
   const [departments, setDepartments] = useState([])
   const [classes, setClasses] = useState([])
+  const [departmentTeachers, setDepartmentTeachers] = useState([])
   const [departmentId, setDepartmentId] = useState(
     () => canManage ? user.department || '' : '',
   )
@@ -92,12 +94,31 @@ function ClassesPage() {
     }
   }, [departmentId, reloadKey])
 
+  useEffect(() => {
+    let active = true
+    if (!modalOpen || !canManage || !form.department) {
+      return undefined
+    }
+
+    api.get('/users/teachers', { params: { department: form.department } })
+      .then((response) => {
+        if (active) setDepartmentTeachers(response.data.teachers || [])
+      })
+      .catch(() => {
+        if (active) setDepartmentTeachers([])
+      })
+
+    return () => {
+      active = false
+    }
+  }, [modalOpen, canManage, form.department])
+
   const filteredClasses = useMemo(() => {
     const value = search.trim().toLowerCase()
     if (!value) return classes
 
     return classes.filter((item) =>
-      `${item.name} ${item.semester} ${item.academicYear} ${item.department?.name || ''}`
+      `${item.name} ${item.section || ''} ${item.semester} ${item.advisor?.name || ''} ${item.academicYear} ${item.department?.name || ''}`
         .toLowerCase()
         .includes(value),
     )
@@ -105,6 +126,7 @@ function ClassesPage() {
 
   function openCreate() {
     setEditingClass(null)
+    setDepartmentTeachers([])
     setForm({ ...blankForm, department: departmentId })
     setModalOpen(true)
   }
@@ -117,37 +139,53 @@ function ClassesPage() {
 
   function openEdit(item) {
     setEditingClass(item)
+    setDepartmentTeachers([])
     setForm({
       name: item.name,
       department: item.department?._id || item.department,
       semester: String(item.semester),
       section: item.section || '',
+      advisor: item.advisor?._id || item.advisor || '',
     })
     setModalOpen(true)
   }
 
   function updateForm(event) {
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
+    const { name, value } = event.target
+    setForm((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === 'department' ? { advisor: '' } : {}),
+    }))
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
     setSaving(true)
     const payload = {
-      ...form,
       name: form.name.trim(),
+      department: form.department,
       semester: Number(form.semester),
       section: form.section.trim().toUpperCase(),
     }
 
     try {
+      let savedClassId = editingClass?._id
       if (editingClass) {
         await api.put(`/classes/${editingClass._id}`, payload)
-        toast.success('Class updated.')
       } else {
-        await api.post('/classes', payload)
-        toast.success('Class created.')
+        const created = await api.post('/classes', payload)
+        savedClassId = created.data.class?._id
       }
+
+      const prevAdvisorId = editingClass?.advisor?._id || editingClass?.advisor || ''
+      if (savedClassId && (form.advisor || prevAdvisorId) && form.advisor !== prevAdvisorId) {
+        await api.put(`/users/classes/${savedClassId}/advisor`, {
+          advisor: form.advisor || null,
+        })
+      }
+
+      toast.success(editingClass ? 'Class updated.' : 'Class created.')
       setModalOpen(false)
       setReloadKey((key) => key + 1)
     } catch (error) {
@@ -172,33 +210,62 @@ function ClassesPage() {
     }
   }
 
+  const modalSemesterOptions = useMemo(() => {
+    const semSet = new Set(activeTermSemesters)
+    if (editingClass?.semester) semSet.add(Number(editingClass.semester))
+    return [...semSet].sort((a, b) => a - b)
+  }, [editingClass])
+
   const columns = [
     {
       key: 'name',
       label: 'Class',
       render: (item) => (
-        <div className="flex items-center gap-2">
+        <div>
           <span className="font-semibold text-slate-900 dark:text-[#f1f3f6]">{item.name}</span>
-          {item.section && <Badge color="purple">Sec {item.section}</Badge>}
+          {item.department?.name && (
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8a919e]">
+              {item.department.name}
+            </p>
+          )}
         </div>
       ),
     },
     {
-      key: 'department',
-      label: 'Department',
-      render: (item) => item.department?.name || '—',
+      key: 'section',
+      label: 'Section',
+      render: (item) =>
+        item.section ? (
+          <Badge color="purple">{item.section}</Badge>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
     },
     {
       key: 'semester',
-      label: 'Semester',
+      label: 'Sem',
       render: (item) => (
         <div>
-          <Badge color="blue">Semester {item.semester}</Badge>
-          <p className="mt-1 text-xs text-slate-500">{getSemesterTerm(item.semester)}</p>
+          <Badge color="blue">Sem {item.semester}</Badge>
+          <p className="mt-1 text-xs text-slate-500 dark:text-[#8a919e]">{getSemesterTerm(item.semester)}</p>
         </div>
       ),
     },
-    { key: 'academicYear', label: 'Academic year' },
+    {
+      key: 'advisor',
+      label: 'Class Advisor (Incharge)',
+      render: (item) =>
+        item.advisor?.name ? (
+          <div>
+            <p className="font-medium text-slate-900 dark:text-[#f1f3f6]">{item.advisor.name}</p>
+            {item.advisor.email && (
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-[#8a919e]">{item.advisor.email}</p>
+            )}
+          </div>
+        ) : (
+          <span className="text-slate-400">Not assigned</span>
+        ),
+    },
     ...(canManage
       ? [{
           key: 'actions',
@@ -314,10 +381,25 @@ function ClassesPage() {
             name="semester"
             value={form.semester}
             onChange={updateForm}
-            options={activeTermSemesters.map((sem) => ({
+            options={modalSemesterOptions.map((sem) => ({
               value: String(sem),
               label: `Semester ${sem} · ${getSemesterTerm(sem)}`,
             }))}
+          />
+          <Select
+            id="class-advisor"
+            label="Class Advisor (Incharge)"
+            name="advisor"
+            value={form.advisor}
+            onChange={updateForm}
+            disabled={!form.department}
+            options={[
+              { value: '', label: form.department ? 'No advisor assigned' : 'Select department first' },
+              ...departmentTeachers.map((teacher) => ({
+                value: teacher._id,
+                label: `${teacher.name}${teacher.role === 'hod' ? ' (HOD)' : ''}`,
+              })),
+            ]}
           />
           {!editingClass && (
             <p className="text-sm text-slate-500">

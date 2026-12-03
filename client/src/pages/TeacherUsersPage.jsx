@@ -307,52 +307,61 @@ function TeacherUsersPage({ readOnly = false }) {
           )}
         </div>
 
-        <Card className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Input id="teacher-search" label="Search" type="search" placeholder="Name, email, department..." value={search} onChange={(event) => updateFilter(setSearch, event.target.value)} />
-          <Select
-            id="teacher-role-filter"
-            label="Role"
-            value={roleFilter}
-            onChange={(event) => updateFilter(setRoleFilter, event.target.value)}
-            options={[
-              { value: 'faculty', label: 'All Faculty (Teachers & HODs)' },
-              { value: 'teacher', label: 'Teachers only' },
-              { value: 'hod', label: 'HODs only' },
-            ]}
-          />
-          {!readOnly && (
+        <Card className="space-y-4">
+          <div className={`grid gap-4 sm:grid-cols-2 ${readOnly ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
             <Select
-              id="teacher-department-filter"
-              label="Department"
-              value={departmentFilter}
-              onChange={(event) => { updateFilter(setDepartmentFilter, event.target.value); setClassFilter('') }}
+              id="teacher-role-filter"
+              label="Role"
+              value={roleFilter}
+              onChange={(event) => updateFilter(setRoleFilter, event.target.value)}
               options={[
-                { value: '', label: 'All departments' },
-                ...departments.map((item) => ({ value: item._id, label: item.name })),
+                { value: 'faculty', label: 'All Faculty (Teachers & HODs)' },
+                { value: 'teacher', label: 'Teachers only' },
+                { value: 'hod', label: 'HODs only' },
               ]}
             />
-          )}
-          <Select
-            id="teacher-class-filter"
-            label="Class"
-            value={classFilter}
-            onChange={(event) => updateFilter(setClassFilter, event.target.value)}
-            disabled={!readOnly && !departmentFilter}
-            options={[
-              { value: '', label: readOnly || departmentFilter ? 'All classes' : 'Choose department first' },
-              ...filteredClasses.map((item) => ({ value: item._id, label: `${item.name} · Sem ${item.semester}` })),
-            ]}
-          />
-          <Select
-            id="teacher-status-filter"
-            label="Account status"
-            value={activeFilter}
-            onChange={(event) => updateFilter(setActiveFilter, event.target.value)}
-            options={[
-              { value: 'true', label: 'Active accounts' },
-              { value: 'false', label: 'Inactive accounts' },
-              { value: '', label: 'All accounts' },
-            ]}
+            {!readOnly && (
+              <Select
+                id="teacher-department-filter"
+                label="Department"
+                value={departmentFilter}
+                onChange={(event) => { updateFilter(setDepartmentFilter, event.target.value); setClassFilter('') }}
+                options={[
+                  { value: '', label: 'All departments' },
+                  ...departments.map((item) => ({ value: item._id, label: item.name })),
+                ]}
+              />
+            )}
+            <Select
+              id="teacher-class-filter"
+              label="Class"
+              value={classFilter}
+              onChange={(event) => updateFilter(setClassFilter, event.target.value)}
+              disabled={!readOnly && !departmentFilter}
+              options={[
+                { value: '', label: readOnly || departmentFilter ? 'All classes' : 'Choose department first' },
+                ...filteredClasses.map((item) => ({ value: item._id, label: `${item.name} · Sem ${item.semester}` })),
+              ]}
+            />
+            <Select
+              id="teacher-status-filter"
+              label="Account status"
+              value={activeFilter}
+              onChange={(event) => updateFilter(setActiveFilter, event.target.value)}
+              options={[
+                { value: 'true', label: 'Active accounts' },
+                { value: 'false', label: 'Inactive accounts' },
+                { value: '', label: 'All accounts' },
+              ]}
+            />
+          </div>
+          <Input
+            id="teacher-search"
+            label="Search by name"
+            type="search"
+            placeholder="Search by teacher name, email, or department..."
+            value={search}
+            onChange={(event) => updateFilter(setSearch, event.target.value)}
           />
         </Card>
 

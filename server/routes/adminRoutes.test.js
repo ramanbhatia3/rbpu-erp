@@ -801,3 +801,130 @@ test('dashboardRoutes and dashboardController enforce role RBAC and return role-
     Marks.find = originals.MarksFind
   }
 })
+
+test('userRoutes profile-summary and faculty class filtering enforce RBAC and return complete summary', async () => {
+  assert.deepEqual(checkRouteRole(userRoutes, 'get', '/:id/profile-summary', 'superadmin'), { statusCode: 200, passedNext: true })
+  assert.deepEqual(checkRouteRole(userRoutes, 'get', '/:id/profile-summary', 'hod'), { statusCode: 200, passedNext: true })
+  assert.equal(checkRouteRole(userRoutes, 'get', '/:id/profile-summary', 'teacher').statusCode, 403)
+  assert.equal(checkRouteRole(userRoutes, 'get', '/:id/profile-summary', 'student').statusCode, 403)
+
+  const cseDeptId = '507f1f77bcf86cd799439012'
+  const meDeptId = '507f1f77bcf86cd799439013'
+  const cseClassId = '507f1f77bcf86cd799439014'
+  const studentId = '507f1f77bcf86cd799439019'
+  const hodId = '507f1f77bcf86cd799439016'
+  const teacherId = '507f1f77bcf86cd799439017'
+  const subId = '507f1f77bcf86cd799439020'
+
+  const origUserFindOne = User.findOne
+  const origUserFind = User.find
+  const origSettingsFindOneAndUpdate = Settings.findOneAndUpdate
+  const origMarksFind = Marks.find
+  const origSubjectFind = Subject.find
+  const origClassFindById = Class.findById
+
+  try {
+    const mockStudentDoc = {
+      _id: studentId,
+      name: 'Aarav Sharma',
+      email: '230101@rbpu.in',
+      rollNo: '230101',
+      role: 'student',
+      startingYear: 2024,
+      section: 'A',
+      department: { _id: cseDeptId, name: 'Computer Science', code: 'CSE' },
+      class: { _id: cseClassId, name: 'BTech CSE', semester: 5, section: 'A' },
+      studentServices: {
+        hostel: 'boys-hostel-a',
+        hostelRoom: 'B-204',
+        usesTransport: false,
+        semesterFees: [{ semester: 5, academicPaid: 40000, hostelPaid: 20000, transportationPaid: 0, examPaid: 1500 }],
+      },
+      isActive: true,
+    }
+    User.findOne = () => mockQueryChain(mockStudentDoc)
+    const mockSettingsDoc = {
+      passingPercentage: 40,
+      marksFormulaVersion: 3,
+      marksComponents: [
+        { name: 'MST 1', maxMarks: 24, group: 'mst' },
+        { name: 'MST 2', maxMarks: 24, group: 'mst' },
+        { name: 'Assignment 1', maxMarks: 10, group: 'assignment' },
+        { name: 'Assignment 2', maxMarks: 10, group: 'assignment' },
+        { name: 'Assignment 3', maxMarks: 10, group: 'assignment' },
+        { name: 'Attendance', maxMarks: 6, group: 'attendance' },
+        { name: 'Final Exam', maxMarks: 60, group: 'final' },
+      ],
+      save: async () => mockSettingsDoc,
+    }
+    Settings.findOneAndUpdate = async () => mockSettingsDoc
+    Marks.find = () => mockQueryChain([
+      {
+        _id: 'm1',
+        semester: 5,
+        academicYear: '2026-27',
+        subject: { _id: subId, name: 'Operating Systems', code: 'BTCS501', type: 'Theory', isLab: false, credits: 4 },
+        class: { _id: cseClassId, name: 'BTech CSE', semester: 5, section: 'A' },
+        components: [
+          { name: 'MST 1', marksObtained: 20, maxMarks: 24, group: 'mst' },
+          { name: 'MST 2', marksObtained: 20, maxMarks: 24, group: 'mst' },
+          { name: 'Assignment 1', marksObtained: 8, maxMarks: 10, group: 'assignment' },
+          { name: 'Assignment 2', marksObtained: 8, maxMarks: 10, group: 'assignment' },
+          { name: 'Assignment 3', marksObtained: 8, maxMarks: 10, group: 'assignment' },
+          { name: 'Attendance', marksObtained: 5, maxMarks: 6, group: 'attendance' },
+          { name: 'Final Exam', marksObtained: 50, maxMarks: 60, group: 'final' },
+        ],
+      },
+    ])
+
+    // Cross-dept HOD blocked with 403.
+    const crossRes = createMockRes()
+    await userController.getStudentProfileSummary(
+      { user: { _id: hodId, role: 'hod', department: meDeptId }, params: { id: studentId } },
+      crossRes,
+      (err) => { throw err },
+    )
+    assert.equal(crossRes.statusCode, 403)
+
+    // Admin / same-dept HOD succeeds with fees, result, and hostel.
+    const okRes = createMockRes()
+    await userController.getStudentProfileSummary(
+      { user: { _id: hodId, role: 'hod', department: cseDeptId }, params: { id: studentId } },
+      okRes,
+      (err) => { throw err },
+    )
+    assert.equal(okRes.statusCode, 200)
+    assert.equal(okRes.body.student.rollNo, '230101')
+    assert.equal(okRes.body.services.hostel, 'boys-hostel-a')
+    assert.equal(okRes.body.services.hostelRoom, 'B-204')
+    assert.equal(okRes.body.services.semesters[4].totalPaid, 61500)
+    assert.equal(okRes.body.semesterResults.length, 1)
+    assert.equal(okRes.body.semesterResults[0].semester, 5)
+    assert.equal(okRes.body.semesterResults[0].status, 'pass')
+
+    // Faculty list filtered by class resolves Subject teachers + Class advisor into filter._id.
+    let capturedFacultyFilter = null
+    Subject.find = () => ({ distinct: async () => [teacherId] })
+    Class.findById = () => ({ select: () => ({ lean: async () => ({ advisor: hodId }) }) })
+    User.find = (filter) => {
+      capturedFacultyFilter = filter
+      return mockQueryChain([])
+    }
+    const facultyRes = createMockRes()
+    await userController.listUsers(
+      { user: { _id: 'admin-1', role: 'superadmin' }, query: { role: 'faculty', class: cseClassId } },
+      facultyRes,
+      (err) => { throw err },
+    )
+    assert.equal(facultyRes.statusCode, 200)
+    assert.deepEqual(capturedFacultyFilter._id.$in.sort(), [hodId, teacherId].sort())
+    assert.equal(capturedFacultyFilter.class, undefined)
+  } finally {
+    User.findOne = origUserFindOne
+    User.find = origUserFind
+    Settings.findOneAndUpdate = origSettingsFindOneAndUpdate
+    Marks.find = origMarksFind
+    Subject.find = origSubjectFind
+    Class.findById = origClassFindById
+  }
+})

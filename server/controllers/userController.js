@@ -1,7 +1,10 @@
 const crypto = require('crypto')
 const Class = require('../models/Class')
 const Department = require('../models/Department')
+const Marks = require('../models/Marks')
+const Subject = require('../models/Subject')
 const User = require('../models/User')
+const { calculateMarks, calculatePerformance, getMarksSettings } = require('../utils/calculations')
 const { feeNames, getSemesterFees, getStudentServices } = require('../utils/studentServices')
 const { getStudentAcademicProgress } = require('../utils/studentAcademic')
 const {
@@ -87,7 +90,23 @@ async function listUsers(req, res, next) {
       filter.department = req.query.department
     }
 
-    if (req.query.class) filter.class = req.query.class
+    if (req.query.class) {
+      if (['faculty', 'teacher', 'hod'].includes(req.query.role)) {
+        const [subjectTeachers, classRecord] = await Promise.all([
+          Subject.find({ class: req.query.class }).distinct('teacher'),
+          Class.findById(req.query.class).select('advisor').lean(),
+        ])
+        const facultyIds = [
+          ...new Set([
+            ...subjectTeachers.map((id) => String(id)),
+            ...(classRecord?.advisor ? [String(classRecord.advisor)] : []),
+          ]),
+        ]
+        filter._id = { $in: facultyIds }
+      } else {
+        filter.class = req.query.class
+      }
+    }
     if (req.query.active === 'true') filter.isActive = true
     if (req.query.active === 'false') filter.isActive = false
 
@@ -102,7 +121,7 @@ async function listUsers(req, res, next) {
     const users = await User.find(filter)
       .select(userFields)
       .populate('department', 'name code')
-      .populate('class', 'name semester academicYear')
+      .populate('class', 'name semester section academicYear')
       .sort({ name: 1 })
 
     return res.json({ users: users.map(formatManagedUser) })
@@ -710,6 +729,109 @@ async function updateStudentSemesterFees(req, res, next) {
   }
 }
 
+async function getStudentProfileSummary(req, res, next) {
+  try {
+    const student = await User.findOne({
+      _id: req.params.id,
+      role: 'student',
+    })
+      .select(userFields)
+      .populate('department', 'name code')
+      .populate('class', 'name semester section academicYear')
+
+    if (!student) {
+      return res.status(404).json({ message: 'Student account not found.' })
+    }
+
+    if (isHodRole(req.user.role)) {
+      const hodDeptId = getDeptId(req.user)
+      if (!hodDeptId || getDeptId(student) !== hodDeptId) {
+        return res.status(403).json({ message: 'You can only view student profiles within your department.' })
+      }
+    }
+
+    const [settings, markRecords] = await Promise.all([
+      getMarksSettings(),
+      Marks.find({ student: student._id })
+        .populate('subject', 'name code type isLab credits totalMarks internalMax externalMax')
+        .populate('class', 'name semester section academicYear')
+        .sort({ semester: 1, academicYear: -1 })
+        .lean(),
+    ])
+
+    const performance = calculatePerformance(markRecords, settings)
+    const services = getStudentServices(student)
+    const formattedStudent = formatManagedUser(student)
+
+    const semesterMap = new Map()
+    for (const record of markRecords) {
+      const sem = Number(record.semester || record.class?.semester || 1)
+      if (!semesterMap.has(sem)) {
+        semesterMap.set(sem, {
+          semester: sem,
+          totalObtained: 0,
+          totalMax: 0,
+          passedCount: 0,
+          failedCount: 0,
+          pendingCount: 0,
+          subjects: [],
+        })
+      }
+      const calc = calculateMarks(record.components, settings, {
+        allowHistorical: true,
+        subject: record.subject,
+      })
+      const bucket = semesterMap.get(sem)
+      bucket.totalObtained += calc.total || 0
+      bucket.totalMax += calc.maxTotal || 0
+      if (calc.result === 'pass') bucket.passedCount += 1
+      else if (calc.result === 'fail') bucket.failedCount += 1
+      else bucket.pendingCount += 1
+
+      bucket.subjects.push({
+        _id: String(record._id),
+        name: record.subject?.name || 'Subject',
+        code: record.subject?.code || '',
+        type: record.subject?.isLab ? 'Practical / Lab' : (record.subject?.type || 'Theory'),
+        credits: record.subject?.credits ?? (record.subject?.isLab ? 1 : 3),
+        total: Number((calc.total || 0).toFixed(2)),
+        maxTotal: Number((calc.maxTotal || 0).toFixed(2)),
+        percentage: calc.percentage ?? 0,
+        result: calc.result,
+      })
+    }
+
+    const semesterResults = [...semesterMap.values()]
+      .sort((a, b) => a.semester - b.semester)
+      .map((sem) => {
+        const pct = sem.totalMax > 0 ? Number(((sem.totalObtained / sem.totalMax) * 100).toFixed(2)) : 0
+        const status = sem.pendingCount > 0 && sem.passedCount === 0 && sem.failedCount === 0
+          ? 'pending'
+          : sem.failedCount > 0
+            ? 'reappear'
+            : 'pass'
+        return {
+          ...sem,
+          totalObtained: Number(sem.totalObtained.toFixed(2)),
+          totalMax: Number(sem.totalMax.toFixed(2)),
+          percentage: pct,
+          cgpa: Number((pct / 10).toFixed(2)),
+          status,
+        }
+      })
+
+    return res.json({
+      student: formattedStudent,
+      services,
+      performance,
+      semesterResults,
+      passingPercentage: settings.passingPercentage,
+    })
+  } catch (error) {
+    return next(error)
+  }
+}
+
 module.exports = {
   listUsers,
   listTeachers,
@@ -723,4 +845,5 @@ module.exports = {
   getMyStudentServices,
   updateStudentServices,
   updateStudentSemesterFees,
+  getStudentProfileSummary,
 }

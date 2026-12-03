@@ -84,6 +84,14 @@ router.put(
   userController.assignClassAdvisor,
 )
 
+router.get(
+  '/:id/profile-summary',
+  ...canReadDirectory,
+  param('id').isMongoId().withMessage('User ID is invalid.'),
+  checkValidation,
+  userController.getStudentProfileSummary,
+)
+
 router.patch(
   '/:id/services',
   ...superadminOnly,
