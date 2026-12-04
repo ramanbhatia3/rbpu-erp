@@ -1,6 +1,6 @@
 # RBPU Hub Web Client
 
-The modern frontend application for RBPU Hub, built with **React 19**, **Vite**, **Tailwind CSS v4**, and **Motion**. It provides role-tailored dashboards and management workflows for Superadmins, Teachers, and Students.
+The frontend application for RBPU Hub, built with **React 19**, **Vite 8**, **Tailwind CSS v4**, **Motion**, **Recharts**, and **Socket.IO Client**. It delivers real-time, dark-mode-native workspaces tailored to **Super Admins**, **Heads of Department (HODs)**, **Teachers**, and **Students**.
 
 ---
 
@@ -8,15 +8,22 @@ The modern frontend application for RBPU Hub, built with **React 19**, **Vite**,
 
 ```text
 client/
-├── public/                   # Static favicon and assets
+├── public/                         # Static favicon and assets
 ├── src/
-│   ├── assets/               # University logos and media
+│   ├── assets/                     # University logo & campus artwork
 │   ├── components/
-│   │   ├── dashboard/        # Layout, navigation headers, profile cards
+│   │   ├── dashboard/              # Navigation, live header, overview widgets, notifications, student cards
 │   │   │   ├── DashboardLayout.jsx
 │   │   │   ├── DashboardWelcome.jsx
+│   │   │   ├── DashboardWidgets.jsx
+│   │   │   ├── NotificationBell.jsx
+│   │   │   ├── StudentIdCard.jsx
 │   │   │   └── StudentProfileCard.jsx
-│   │   ├── ui/               # Reusable UI component library
+│   │   ├── timetable/              # Faculty availability & version diff/restore tabs
+│   │   │   ├── AvailabilityGrid.jsx
+│   │   │   ├── FacultyAvailabilityTab.jsx
+│   │   │   └── TimetableVersionsTab.jsx
+│   │   ├── ui/                     # Reusable UI primitives
 │   │   │   ├── Badge.jsx
 │   │   │   ├── Button.jsx
 │   │   │   ├── Card.jsx
@@ -29,13 +36,20 @@ client/
 │   │   │   ├── Select.jsx
 │   │   │   ├── StatCard.jsx
 │   │   │   └── Table.jsx
-│   │   └── ProtectedRoute.jsx # Client-side role route gate
+│   │   └── ProtectedRoute.jsx      # Role-based route guard
 │   ├── context/
-│   │   ├── AuthContext.jsx   # Authentication state & session manager
+│   │   ├── AuthContext.jsx         # Authentication state & session bootstrap
 │   │   ├── authContextValue.js
-│   │   └── useAuth.js        # Auth hook
-│   ├── pages/                # Views & route controllers
-│   │   ├── dashboards/       # Role-specific dashboard landing pages
+│   │   ├── SocketContext.jsx       # Live Socket.IO connection manager
+│   │   ├── socketContextValue.js
+│   │   ├── useAuth.js
+│   │   └── useSocket.js
+│   ├── hooks/
+│   │   ├── useLiveDateTimeLabel.js # Real-time IST date & clock hook
+│   │   └── useSocketEvent.js       # Subscribes UI views cleanly to WebSocket events
+│   ├── pages/                      # Workspace pages & role dashboards
+│   │   ├── dashboards/
+│   │   │   ├── HodDashboard.jsx
 │   │   │   ├── StudentDashboard.jsx
 │   │   │   ├── SuperAdminDashboard.jsx
 │   │   │   └── TeacherDashboard.jsx
@@ -54,35 +68,36 @@ client/
 │   │   ├── StudentTimetablePage.jsx
 │   │   ├── StudentUsersPage.jsx
 │   │   ├── SubjectsPage.jsx
+│   │   ├── SyllabusPage.jsx
 │   │   ├── TeacherAttendancePage.jsx
 │   │   ├── TeacherMarksPage.jsx
 │   │   ├── TeacherUsersPage.jsx
 │   │   ├── TimetablePage.jsx
 │   │   └── UnauthorizedPage.jsx
 │   ├── services/
-│   │   └── api.js            # Axios client with Bearer token interceptor
+│   │   └── api.js                  # Axios HTTP client with Bearer JWT interceptor
 │   ├── utils/
-│   │   ├── classDisplay.js   # Semester ordinal & cohort formatters
-│   │   ├── dashboardPath.js  # Role path generators
-│   │   └── studentServices.js
-│   ├── App.jsx               # Root routes
-│   └── main.jsx              # DOM entry point
-├── .oxlintrc.json            # Oxlint configuration
-├── index.html                # HTML template
+│   │   ├── classDisplay.js         # Active Odd/Even term & cohort display formatters
+│   │   ├── dashboardPath.js        # Role-aware dashboard path helpers
+│   │   ├── roles.js                # Client role hierarchy helpers
+│   │   ├── roomTypes.js            # Canonical 8 university room types
+│   │   └── studentServices.js      # Fee plans, discounts, currency & hostel formatters
+│   ├── App.jsx                     # Root router & motion config
+│   └── main.jsx                    # Application entry point
+├── .oxlintrc.json                  # Oxlint rules config
+├── index.html
 ├── package.json
-└── vite.config.js            # Vite build configuration
+└── vite.config.js
 ```
 
 ---
 
 ## 2. Technology Highlights
 
-- **React 19:** Utilizing modern hooks and state patterns.
-- **Tailwind CSS v4:** Modern CSS-first engine via `@tailwindcss/vite`.
-- **Motion:** Micro-interactions, animated route switches, and transitions (`motion/react`).
-- **Data Visualization:** Academic analytics using `recharts`.
-- **Notifications:** Toast alerts via `react-hot-toast`.
-- **Linter:** `oxlint` for high-performance static analysis.
+- **React 19 + Oxlint:** Strict hook and React Compiler-ready linting (`0` warnings/errors across source files).
+- **Tailwind CSS v4:** Dark/light theme support (`dark:*`) across every dashboard card, modal, and responsive table.
+- **Socket.IO Live Updates:** `NotificationBell`, announcements, dashboards, and published timetables refresh automatically over WebSockets (`useSocketEvent`).
+- **Role-Based Routing:** Supports `/dashboard/superadmin/*`, `/dashboard/hod/*`, `/dashboard/teacher/*`, and `/dashboard/student/*`.
 
 ---
 
@@ -95,39 +110,41 @@ Copy-Item .env.example .env
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `VITE_API_URL` | Base URL pointing to the Express API server | `http://localhost:5000/api` |
+| `VITE_API_URL` | Base URL for the Express REST API (Socket.IO derives its origin automatically) | `http://localhost:5000/api` |
 
 ---
 
 ## 4. Available Scripts
 
-Run these commands inside the `client/` folder:
+Run inside `client/`:
 
 | Command | Purpose |
 | :--- | :--- |
-| `npm run dev` | Start the Vite development server (defaults to `http://localhost:5173`) |
-| `npm run build` | Create a production-ready minified bundle in `dist/` |
-| `npm run preview` | Locally preview the generated production build |
-| `npm run lint` | Run the Oxlint linter on all source files |
+| `npm run dev` | Start Vite development server (`http://localhost:5173`) |
+| `npm run build` | Compile minified production bundle into `client/dist/` |
+| `npm run preview` | Preview production bundle locally |
+| `npm run lint` | Run Oxlint across all client source files |
 
 ---
 
 ## 5. User Workspaces & Dashboards
 
 ### Super Admin Workspace (`/dashboard/superadmin/*`)
-- **Overview:** University stats (department count, teachers, cohorts, enrolled students).
-- **Academic Structure:** Setup and manage departments, semester cohorts, subjects, and timetables.
-- **User Management:** Comprehensive directory for teachers and students with search, filters, status toggling, and CSV bulk import.
-- **Financial & Services:** Assign hostels, rooms, and transport. Record cumulative fee receipts.
+- **Overview (`SuperAdminDashboard`):** Live Academic Year & IST clock, active-term KPIs, behind-schedule syllabus plans, department strength comparison, pending leave requests, upcoming events, and featured notices.
+- **Faculty & Student Directories (`TeacherUsersPage`, `StudentUsersPage`):** Role/Dept/Class/Status filter layout for faculty; search-first student lookup by Roll No / Student ID (`rollno@rbpu.in`) / filters with **View Profile** modal (Paid Fees, Plan, Semester Results, Hostel & Transport).
+- **Classes & Subjects (`ClassesPage`, `SubjectsPage`):** Odd/Even term-filtered class table displaying Class, Section, Sem, Class Advisor (Incharge), and Edit/Delete actions.
+- **Fees & Hostel (`FeesHostelPage`):** Fee structure KPIs, paginated student management modal (`Standard ₹50,000`, `No Father ₹25,000`, `No Parent ₹10,000`, `10%`/`20%` discount, Hostel, Transport, offline receipt assignment), and **Offline Receipts & Student Claims** verification queue.
+- **Timetables, Syllabus & Settings (`TimetablePage`, `SyllabusPage`, `SettingsPage`):** PDF syllabus parsing & monthly planning, RBPU period timeline/room availability/leave substitutions, version history diff & restore, and active term configuration.
+
+### HOD Workspace (`/dashboard/hod/*`)
+- **Department Governance Overview (`HodDashboard`):** Own-department faculty workload, class syllabus completion, published timetable status, low-attendance alerts, and personal teaching schedule.
+- **Read-Only Directory & Academics:** Read-only `TeacherUsersPage`, `StudentUsersPage` (with `View Profile`), `ClassesPage`, `SubjectsPage`, plus Attendance, Marks, Timetable, Syllabus tracking, and department/class announcements.
 
 ### Teacher Workspace (`/dashboard/teacher/*`)
-- **Teaching Overview:** Assigned classes, subjects, and total student counts.
-- **Attendance Module:** Record lecture-by-lecture attendance with present/absent toggling. Edit past lectures for assigned classes.
-- **Evaluation & Marks:** Submit MST 1/2, assignments, attendance, and final exam marks against the 100-mark scheme.
-- **Timetable:** View weekly personal teaching schedule across lecture periods and rooms.
+- **Teaching Hub (`TeacherDashboard`):** Today's scheduled periods, taught subjects, advised-class badges, and syllabus pacing alerts.
+- **Marks, Attendance & Syllabus:** Interactive component marks grid for Theory (`100`) & Lab (`50`) subjects, lecture attendance logging, unit/topic completion, and class-scoped announcements.
 
 ### Student Workspace (`/dashboard/student/*`)
-- **Profile & Progress:** Calculated current semester, roll number, and personal profile updates.
-- **Attendance Sheet:** Subject-by-subject attendance percentages, shortage alerts (< 75%), and historical log.
-- **Report Card:** Transparent results breakdown across MSTs, assignments, and final exams with pass/fail status.
-- **Services & Fees:** View fee balances, payments credited, and hostel/room allocations.
+- **Dashboard & Profile (`StudentDashboard`, `StudentProfileCard`):** Matriculation progress, current semester, digital ID card, and editable personal/guardian/school profile.
+- **Semester Results (`StudentMarksPage`):** Course/batch header, `Semester N` tabs, unified obtained/total marks, `CGPA = percentage ÷ 10`, earned credits box, and compact Subject/Type/Credits/Internal/External/Total/Grade/Remarks table.
+- **My Fees & My Hostel (`StudentServicePage`):** Assigned fee plan/discount card, due-till-current-semester KPIs, Semester 1–8 ledger, offline receipt & fee complaint submission modal, and printable verified receipt slips.

@@ -1,8 +1,8 @@
 # RBPU Hub
 
-**RBPU Hub** is an enterprise-grade university portal and ERP engineered for managing academic operations, attendance, multi-component grading, schedules, student services, and departmental administration in one unified system.
+**RBPU Hub** is a full-stack university ERP portal built for academic operations, live attendance tracking, theory & lab grading, automated timetable scheduling, syllabus lecture planning, fee & receipt management, and real-time institutional communication.
 
-Built with a decoupled architecture pairing a **React 19** frontend with an **Express v5** and **MongoDB** RESTful API, RBPU Hub features specialized workspaces for **Superadmins**, **Teachers**, and **Students**.
+Pairing a **React 19** Single-Page Application with an **Express v5 + Socket.IO + MongoDB** REST & real-time API, RBPU Hub enforces a strict 4-tier role hierarchy (`superadmin > hod > teacher > student`) with tailored workspaces for **Super Admins**, **Heads of Department (HODs)**, **Teachers**, and **Students**.
 
 ---
 
@@ -10,52 +10,61 @@ Built with a decoupled architecture pairing a **React 19** frontend with an **Ex
 
 ```mermaid
 flowchart TD
-    Client["React 19 SPA (Vite + Tailwind CSS v4)"]
-    API["Express v5 REST API (Node.js)"]
-    DB[("MongoDB Database")]
+    Client["React 19 SPA with Vite and Tailwind CSS v4"]
+    API["Express v5 REST API and Socket.IO Server"]
+    DB[("MongoDB Atlas with Mongoose v9")]
 
-    Client -- "RESTful JSON / Bearer JWT" --> API
-    API -- "Mongoose v9 ODM" --> DB
+    Client -->|REST API and WebSockets| API
+    API -->|Mongoose ODM Queries| DB
 
-    subgraph CoreEngines["Core Academic Engines"]
-        AY["July–June Academic Year Engine"]
-        Prog["Progression & Semester Math"]
-        Grade["100-Mark Multi-Component Grading"]
-        Time["Timetable Heuristic Scheduling"]
-        Place["Automatic Foundation & Branch Placement"]
+    subgraph CoreEngines["Core University Domain Engines"]
+        AY["1 Aug to 31 Jul Academic Year"]
+        Prog["Student Semester Progression Math"]
+        Grade["Theory 100 and Lab 50 Grading"]
+        Fees["Fee Plans and Unique Offline Receipts"]
+        Time["RBPU Heuristic Timetable Scheduler"]
+        Syl["Syllabus Blueprint and Lecture Planner"]
+        Place["Applied Sciences and Branch Placement"]
     end
 
-    API --> CoreEngines
+    API -->|Invokes| AY
+    API -->|Invokes| Prog
+    API -->|Invokes| Grade
+    API -->|Invokes| Fees
+    API -->|Invokes| Time
+    API -->|Invokes| Syl
+    API -->|Invokes| Place
 ```
 
-For complete technical specifications, refer to [Architecture Documentation](docs/ARCHITECTURE.md).
+For full technical specifications, see [Architecture Documentation](docs/ARCHITECTURE.md).
 
 ---
 
-## 2. Core Capabilities by Role
+## 2. Core Capabilities by Role (`superadmin > hod > teacher > student`)
 
-### 👑 Superadmin Workspace
-- **Departmental Governance:** Create and manage university departments, appoint Heads of Departments (HODs), and monitor faculties.
-- **Academic Setup:** Configure semester-specific classes (Semesters 1–8), assign Class Incharges, and manage courses/curriculum.
-- **User Management & Bulk Onboarding:** Maintain faculty and student accounts with filtering, account suspension, password resets, and high-throughput CSV bulk import (up to 500 students per batch).
-- **Marks Override & Historical Entry:** Record and update examination results across any program semester, including inactive students and alumni.
-- **Student Services & Fees:** Manage 8-semester fee ledgers (Academic, Exam, Hostel, Transport), assign rooms across 4 university hostels, and track payments.
-- **Timetable Generation:** Heuristic schedule generator matching teacher availability, room capacity/types (Labs vs. Classrooms), and university period configs with clash detection.
-- **Broadcast Notices & Events:** Publish university-wide or department/class-scoped announcements and maintain the institutional event calendar.
+### Super Admin Workspace
+- **Overview & Governance Hub:** Academic Year (`1 Aug–31 Jul`), live IST date/time, department strength & attendance analytics, behind-schedule syllabus plans, upcoming events, and featured announcements (`GET /api/dashboard/overview`).
+- **Departments, Classes & Subjects:** Manage university departments, assign HODs, administer Odd/Even active-term classes (Semesters 1–8) with Class Advisors (Incharges), and configure subjects with Applied Sciences shared groups.
+- **Faculty & Student Directories:** Role/Department/Class/Status filtering for Teachers & HODs (`TeacherUsersPage`), search-first student directory (`StudentUsersPage`) with unified **View Profile** (Paid Fees, CGPA/Results, Hostel & Transport), account suspension, password resets, and 500-row CSV bulk onboarding.
+- **Fees, Concessions & Offline Receipt Verification:** Manage **Standard (₹50,000)**, **No Father (₹25,000)**, and **No Parent (₹10,000)** tuition plans plus **10% / 20%** discounts alongside Hostel (`₹20,000`), Transport (`₹15,000`), and Exam (`₹1,500`) fees; assign unique offline receipt numbers; and verify or reject student-submitted offline receipt claims and fee complaints (`FeesHostelPage`).
+- **Marks, Syllabus & Timetables:** Configure evaluation weights, enter/override marks, upload/extract syllabus PDFs and approve lecture plans, manage rooms (`8 canonical room types`), handle faculty leave substitutions, and generate/publish/restore draft & published timetables.
+- **Scoped Announcements & Events:** Post university-, department-, or class-wide announcements with granular `targetRoles` visibility (`HODs only`, `HODs & Teachers`, `All`) and manage institutional events.
 
-### 👨‍🏫 Teacher Workspace
-- **Teaching Dashboard:** Real-time view of assigned classes, allocated subjects, and aggregate student enrollments.
-- **Attendance Tracking:** Mark lecture-by-lecture attendance with single-click present/absent toggling. Re-open and edit past lecture attendances for assigned cohorts.
-- **Continuous Evaluation & Marks Entry:** Enter and update scores for MST 1, MST 2, 3 continuous assignments, attendance marks, and final exam marks against the university 100-mark formula.
-- **Personal Timetable:** View weekly personal schedule across lecture periods, days, and room locations.
-- **Announcements & Calendar:** Access institutional updates and relevant departmental events.
+### Head of Department (HOD) Workspace
+- **HOD Overview & Own-Department Isolation:** Combines faculty teaching tools with read-only departmental oversight strictly scoped to the HOD's department (`GET /api/dashboard/overview`).
+- **Departmental Oversight:** View department faculty workloads, classes, student profiles (`View Profile` including paid fees, results, hostel), department timetables, attendance alerts, and syllabus completion tracking.
+- **Scoped Announcements & Teaching:** Publish department- or class-scoped announcements targeted to Teachers and/or Students, plus mark attendance, enter marks, view weekly schedule, and submit leaves.
 
-### 🎓 Student Workspace
-- **Student Profile & Progress:** View matriculation year, automatically calculated semester, and roll number. Update contact details, blood group, address, and parent contacts.
-- **Attendance Sheet & Shortage Alerts:** Live subject-by-subject attendance percentages with threshold shortage warnings (< 75%) and a complete historical log.
-- **Academic Results & Marksheet:** View transparent grade sheets showing rounded-up MST averages, assignment averages, attendance points, final exam scores, and pass/fail indicators.
-- **Schedule & Class Timetable:** View class weekly timetable and room allocations.
-- **Student Services & Fee Ledger:** Check personal 8-semester fee breakdowns, payments recorded, and hostel/room assignments.
+### Teacher Workspace
+- **Teaching Dashboard:** Live view of today's classes, taught subjects, behind-schedule lecture alerts, leave status, and weekly timetable.
+- **Lecture Attendance & Marks:** Record lecture-by-lecture attendance (editable by marker or class advisor) and enter multi-component Theory (100) / Practical Lab (50) marks for assigned classes.
+- **Syllabus & Class Announcements:** Track unit/topic lecture completion against monthly targets and post announcements restricted to assigned/advised classes.
+
+### Student Workspace
+- **Student Profile & Progress:** View calculated current semester, batch matriculation year, roll number, digital ID card, and update editable personal/guardian/school profile fields.
+- **Unified Semester Results:** Inspect Semester 1–8 combined results with internal + external marks, unified total/percentage across Theory (`100`) and Lab (`50`) subjects, CGPA (`percentage ÷ 10`), earned credits, and `Pass` / `Reappear` status.
+- **Attendance, Timetable & Syllabus:** Real-time attendance percentages with shortage alerts (< 75%), class weekly timetable, and subject syllabus unit/topic progress.
+- **My Fees, Offline Receipts & Fee Queries:** View active fee plan/discount, up-to-current-semester dues vs. paid totals, printable verified receipt slips, and submit unique offline receipt numbers or fee complaints (`POST /api/users/me/fee-claims`) for admin verification.
 
 ---
 
@@ -63,9 +72,9 @@ For complete technical specifications, refer to [Architecture Documentation](doc
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend Client** | React 19, Vite, React Router v7, Tailwind CSS v4, Motion, Recharts, Axios, React Hot Toast |
-| **Backend API** | Node.js, Express v5, Mongoose v9, JSON Web Tokens (JWT), bcryptjs, express-validator, Multer |
-| **Database** | MongoDB (Document Store with compound unique indexing) |
+| **Frontend Client** | React 19, Vite 8, React Router v7, Tailwind CSS v4, Motion, Recharts, Axios, Socket.IO Client, React Hot Toast |
+| **Backend API & Realtime** | Node.js, Express v5, Socket.IO v4, Mongoose v9, JSON Web Tokens (JWT), bcryptjs, express-validator, Multer |
+| **Database** | MongoDB / MongoDB Atlas with compound & partial unique indexes |
 | **Testing & Quality** | Native Node.js Test Runner (`node --test`), Oxlint |
 
 ---
@@ -75,29 +84,31 @@ For complete technical specifications, refer to [Architecture Documentation](doc
 ```text
 ├── client/                     # React 19 Single Page Application
 │   ├── src/
-│   │   ├── components/         # UI library & dashboard layouts
-│   │   ├── context/            # AuthContext & Session management
-│   │   ├── pages/              # 20+ feature pages & role dashboards
-│   │   ├── services/           # Axios API service
-│   │   └── utils/              # Client-side formatters
-│   ├── README.md               # Client documentation
+│   │   ├── components/         # UI primitives, dashboard widgets, NotificationBell, timetable tabs
+│   │   ├── context/            # AuthContext & SocketContext real-time state
+│   │   ├── hooks/              # useSocketEvent, useLiveDateTimeLabel
+│   │   ├── pages/              # 20+ workspace pages & role dashboards (SuperAdmin, HOD, Teacher, Student)
+│   │   ├── services/           # Axios API client with Bearer JWT & timeout config
+│   │   └── utils/              # Client formatters, RBAC helpers, fee structure helpers
+│   ├── README.md
 │   └── package.json
-├── server/                     # Express v5 REST API
-│   ├── config/                 # Database connection
-│   ├── controllers/            # 11 Domain controllers
-│   ├── middleware/             # JWT authentication & RBAC guards
-│   ├── models/                 # 12 Mongoose data schemas
-│   ├── routes/                 # Express route declarations & validators
-│   ├── scripts/                # Database seeding & migration scripts
-│   ├── utils/                  # Domain math & academic logic
-│   ├── README.md               # Server documentation
+├── server/                     # Express v5 REST API + Socket.IO server
+│   ├── config/                 # MongoDB connection setup
+│   ├── controllers/            # 15 domain controllers
+│   ├── middleware/             # JWT protect & role RBAC middleware
+│   ├── models/                 # 18 Mongoose schemas
+│   ├── routes/                 # Express routes, validators, & integration/unit tests
+│   ├── scripts/                # Seed, syllabus backfill, and student fee/receipt backfill scripts
+│   ├── utils/                  # Academic calendar, grading, fees, placement, syllabus & scheduler engines
+│   ├── socket.js               # Socket.IO JWT auth, room isolation & event dispatchers
+│   ├── README.md
 │   └── package.json
-├── docs/                       # Complete in-depth project documentation
-│   ├── ACADEMIC_DOMAIN_LOGIC.md # University calendar, math, and grading rules
-│   ├── API_REFERENCE.md        # Full REST API endpoint reference
-│   ├── ARCHITECTURE.md         # System design, ERD, and sequence flows
-│   └── SECURITY_AND_DEPLOYMENT.md # Hardening, Docker, and deployment guide
-└── README.md                   # Repository entry point
+├── docs/                       # In-depth project documentation
+│   ├── ACADEMIC_DOMAIN_LOGIC.md
+│   ├── API_REFERENCE.md
+│   ├── ARCHITECTURE.md
+│   └── SECURITY_AND_DEPLOYMENT.md
+└── README.md
 ```
 
 ---
@@ -105,38 +116,28 @@ For complete technical specifications, refer to [Architecture Documentation](doc
 ## 5. Quickstart Guide
 
 ### Prerequisites
-- Node.js (v18.0.0 or higher)
-- MongoDB instance (local or MongoDB Atlas connection string)
+- Node.js v18+ (tested on Node v24)
+- MongoDB instance or MongoDB Atlas connection string
 
-### 1. Server Configuration
+### 1. Server Setup & Database Scripts
 ```bash
 cd server
 cp .env.example .env
-```
-Update `server/.env` with your `MONGO_URI`, `JWT_SECRET`, and initial `SUPERADMIN_*` credentials.
-
-### 2. Install Server Dependencies & Seed Database
-```bash
 npm install
 npm run seed
-```
-*The seed command bootstraps the initial superadmin account configured in `.env` if not already present.*
-
-### 3. Run Backend Server
-```bash
 npm run dev
 ```
-*API defaults to `http://localhost:5000`.*
+Optional maintenance scripts in `server/scripts/`:
+- `node scripts/populateSyllabiAndResetTimetable.js` — configures lecture plans & syllabus catalogs
+- `node scripts/backfillStudentFees.js` — populates semester fee records (`~90%` paid through current semester, `~10%` current semester due) and unique `FeeReceipt` documents
 
-### 4. Client Configuration & Startup
-In a separate terminal:
+### 2. Client Setup & Development
 ```bash
 cd client
 cp .env.example .env
 npm install
 npm run dev
 ```
-*Client defaults to `http://localhost:5173`.*
 
 ---
 
@@ -144,36 +145,35 @@ npm run dev
 
 | Directory | Command | Description |
 | :--- | :--- | :--- |
-| `server` | `npm run dev` | Start the backend API with auto-reload (Nodemon) |
-| `server` | `npm start` | Start the backend API in production mode |
-| `server` | `npm test` | Run the backend unit test suite (`node --test`) |
-| `server` | `npm run seed` | Bootstrap the initial superadmin account |
-| `client` | `npm run dev` | Start the Vite development server with HMR |
-| `client` | `npm run build` | Compile and bundle production assets in `client/dist/` |
-| `client` | `npm run preview`| Locally preview the production client build |
-| `client` | `npm run lint` | Execute static linting with Oxlint |
+| `server` | `npm run dev` | Start backend Express + Socket.IO API with Nodemon (`http://localhost:5000`) |
+| `server` | `npm start` | Start backend in production mode |
+| `server` | `npm test` | Run backend unit/RBAC test suite (`node --test`, 75 tests) |
+| `server` | `npm run seed` | Create initial `superadmin` account from `.env` |
+| `client` | `npm run dev` | Start Vite dev server (`http://localhost:5173`) |
+| `client` | `npm run build` | Bundle client production build into `client/dist/` |
+| `client` | `npm run preview` | Preview production client build |
+| `client` | `npm run lint` | Run static checks with Oxlint |
 
 ---
 
 ## 7. Academic Business Rules Summary
 
-- **Academic Year Cycle:** Evaluated in `Asia/Kolkata`. July–December corresponds to the starting year (`YYYY-YY+1`); January–June continues the cycle.
-- **Progression Math:** Calculated semester begins August 1st of student's matriculation year (`startingYear`), advancing in January and July. Term > 8 marks status as `alumni`.
-- **First-Year Foundation:** Students in Semesters 1 and 2 are administratively housed in the **Applied Sciences (`AS`)** department. Foundation courses generated in AS automatically link across peer classes via `sharedGroupId`. Students transition to their degree department (`CSE`, `IT`, `ME`, `CE`) in Semester 3.
-- **100-Mark Formula:**
-  - $\text{MST Average (2 tests, max 24)}$ + $\text{Assignment Average (3 tests, max 10)}$ + $\text{Attendance (max 6)}$ + $\text{Final Exam (max 60)}$ $= 100 \text{ marks}$.
-  - Intermediate averages are rounded up to whole numbers.
-- **Semester Fees:** Base tuition is ₹40,000 + ₹1,500 exam fee per semester. Hostel residents pay an additional ₹20,000/sem, and university transport commuters pay an additional ₹15,000/sem.
+- **Academic Year & Terms (`Asia/Kolkata`):** Academic year runs **1 August – 31 July** (`YYYY-YY+1`). **Odd semesters (1, 3, 5, 7)** run **1 Aug – 10 Jan**; **Even semesters (2, 4, 6, 8)** run **11 Jan – 31 Jul**. Active classes, subjects, syllabi, timetables, and dashboard views automatically scope to the current term.
+- **First-Year Foundation & Branch Placement:** Semester 1–2 students belong administratively to **Applied Sciences (`AS`)** with auto-shared curriculum (`sharedGroupId`), transitioning to `CSE`, `IT`, `ME`, or `CE` from Semester 3 through Semester 8 (`alumni` after Semester 8 ends on 31 July).
+- **Theory (100) + Practical/Lab (50) Evaluation:**
+  - Theory (`100`): $\lceil(\text{MST}_1+\text{MST}_2)/2\rceil (\le 24) + \lceil(\text{A}_1+\text{A}_2+\text{A}_3)/3\rceil (\le 10) + \lceil\text{Attendance}\rceil (\le 6) + \lceil\text{Final}\rceil (\le 60)$.
+  - Lab / Practical (`50`): Practical (`10`) + Viva 1 (`10`) + Viva 2 (`10`) [Internal `30`] + Final Exam (`20`) [External `20`].
+  - Combined across all subjects per semester for overall percentage and CGPA (`percentage ÷ 10`).
+- **Fees, Concessions & Unique Receipts:** Default per-semester rates are **₹50,000 Academic** (**₹25,000** for No Father, **₹10,000** for No Parent; eligible for **10%** or **20%** academic discount), **₹20,000 Hostel**, **₹15,000 Transport**, and **₹1,500 Exam**. Offline submissions generate unique `FeeReceipt` numbers; students may submit offline receipt claims or fee queries for Super Admin verification.
 
-For detailed domain formulas, see [Academic Domain Logic Guide](docs/ACADEMIC_DOMAIN_LOGIC.md).
+For detailed mathematical specifications, see [Academic Domain Logic Guide](docs/ACADEMIC_DOMAIN_LOGIC.md).
 
 ---
 
 ## 8. In-Depth Documentation
 
-- 📐 **[System Architecture & Design](docs/ARCHITECTURE.md)**: Detailed component interactions, data layer ERD, and state lifecycle.
-- 📡 **[REST API Reference](docs/API_REFERENCE.md)**: Comprehensive specification of all endpoints, parameters, and payloads.
-- 🎓 **[Academic Domain Logic](docs/ACADEMIC_DOMAIN_LOGIC.md)**: Calculation formulas, semester math, and evaluation schemes.
-- 🔒 **[Security & Deployment Guide](docs/SECURITY_AND_DEPLOYMENT.md)**: Hardening checklist, reverse proxy setup, and production configurations.
-- 🖥️ **[Server Guide](server/README.md)**: Backend layout and controllers reference.
-- 💻 **[Client Guide](client/README.md)**: Frontend architecture and UI component catalog.
+- **[System Architecture & Design](docs/ARCHITECTURE.md)** — Tiers, 18-collection data model, 4-role RBAC matrix, Socket.IO architecture, and scheduling engine
+- **[REST API Reference](docs/API_REFERENCE.md)** — Complete endpoint reference across all 15 mounted `/api/*` modules
+- **[Academic Domain Logic](docs/ACADEMIC_DOMAIN_LOGIC.md)** — Calendar math, placement, Theory/Lab evaluation formulas, timetable heuristics, syllabus planning, and fee accounting
+- **[Security & Deployment Guide](docs/SECURITY_AND_DEPLOYMENT.md)** — Hardening guidance, Nginx/WebSocket reverse proxy config, PM2 setup, and index checks
+- **[Server Guide](server/README.md)** & **[Client Guide](client/README.md)**

@@ -1,410 +1,145 @@
 # RBPU Hub: Complete REST API Reference
 
-All RBPU Hub API routes are served under the base path `/api`. All requests and responses use JSON formatting unless transferring files. Protected routes require a Bearer token in the HTTP Authorization header:
+All REST endpoints are served under `/api` (JSON unless uploading CSV/syllabus files). Protected routes require:
 ```http
 Authorization: Bearer <jwt-token>
 ```
+RBPU Hub enforces 4 roles in strict priority order: `superadmin > hod > teacher > student`.
 
 ---
 
-## 1. Health
+## 1. Health & Overview Dashboards
 
 ### `GET /api/health`
-Check whether the API service is alive and healthy.
-- **Access:** Public
-- **Response (200 OK):**
-```json
-{
-  "status": "healthy"
-}
-```
+Check API readiness (`Public`). Returns `{ "status": "ok" }`.
+
+### `GET /api/dashboard/overview`
+Return role-tailored ERP overview metrics, active Academic Year (`1 Aug–31 Jul`), Odd/Even active term, live IST date metadata, department stats, syllabus progress, leaves, upcoming events, and recent announcements.
+- **Access:** `superadmin`, `hod`, `teacher` (`hod` and `teacher` data are strictly scoped to their department/assigned classes).
 
 ---
 
-## 2. Authentication & Profile (`/api/auth`)
+## 2. Authentication & Student Profile (`/api/auth`)
 
-### `POST /api/auth/login`
-Authenticate an account and issue a 7-day JWT.
-- **Access:** Public
-- **Request Body:**
-```json
-{
-  "email": "student@example.com",
-  "password": "Password123"
-}
-```
-- **Response (200 OK):**
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsIn...",
-  "user": {
-    "id": "6afb15ce...",
-    "name": "Student User",
-    "email": "student@example.com",
-    "role": "student",
-    "department": "6afb0d8f...",
-    "class": "6afb0d8f...",
-    "rollNo": "2024001",
-    "isFirstLogin": false,
-    "isActive": true,
-    "currentSemester": 7,
-    "academicStatus": "studying",
-    "studentProfile": { ... }
-  }
-}
-```
-
-### `GET /api/auth/me`
-Retrieve the currently signed-in user's profile and state.
-- **Access:** Protected (`superadmin`, `teacher`, `student`)
-- **Response (200 OK):** Current user object with active placement and permissions.
-
-### `PATCH /api/auth/profile`
-Update student personal details (parent contact, address, academic history).
-- **Access:** Protected (`student` only)
-- **Request Body:**
-```json
-{
-  "studentProfile": {
-    "mobileNumber": "+91 98765 43210",
-    "dateOfBirth": "2004-05-15",
-    "currentAddress": "Hostel Block A, Room 204",
-    "permanentAddress": "Model Town, City",
-    "fatherName": "Father Name",
-    "motherName": "Mother Name",
-    "guardianPhone": "+91 98765 43211",
-    "bloodGroup": "B+",
-    "class10Board": "CBSE",
-    "class10Percentage": 92.5,
-    "class12Board": "CBSE",
-    "class12Percentage": 89.0,
-    "favoriteSports": "Cricket, Football",
-    "hobbies": "Programming, Photography"
-  }
-}
-```
-
-### `PUT /api/auth/change-password`
-Change the password for the current superadmin account.
-- **Access:** Protected (`superadmin`)
-- **Request Body:**
-```json
-{
-  "currentPassword": "OldPassword123",
-  "newPassword": "NewSecurePassword456"
-}
-```
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/login` | Public | Verify credentials and issue 7-day JWT + user profile |
+| `GET` | `/api/auth/me` | All signed-in roles | Fetch signed-in user profile, `isClassAdvisor`, and live academic placement |
+| `PATCH` | `/api/auth/profile` | `student` | Update personal info (phone, DOB, addresses, parents/guardian, Class 10/12 marks, hobbies) |
+| `PUT` | `/api/auth/change-password` | All signed-in roles | Update current account password (`superadmin` clears `isFirstLogin`) |
 
 ---
 
 ## 3. Departments (`/api/departments`)
 
-### `GET /api/departments`
-List university departments. Teachers receive their own department; superadmins see all.
-- **Access:** Protected (`superadmin`, `teacher`)
-- **Query Parameters:** `search` (optional string filter)
-- **Response (200 OK):**
-```json
-{
-  "departments": [
-    {
-      "_id": "6afb0d8f04d2752379fb4714",
-      "name": "Computer Science & Engineering",
-      "code": "CSE",
-      "hod": {
-        "_id": "6afb4ef5...",
-        "name": "Dr. Department Head",
-        "email": "hod.cse@example.com"
-      }
-    }
-  ]
-}
-```
-
-### `POST /api/departments`
-Create a new academic department.
-- **Access:** Protected (`superadmin`)
-- **Request Body:** `{ "name": "Civil Engineering", "code": "CE", "hod": "optional_user_id" }`
-
-### `PUT /api/departments/:id`
-Update department title, code, or assigned HOD.
-- **Access:** Protected (`superadmin`)
-
-### `DELETE /api/departments/:id`
-Delete a department if it contains no associated classes, subjects, or users.
-- **Access:** Protected (`superadmin`)
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/departments` | `superadmin`, `hod`, `teacher` | List departments (`superadmin` all; `hod`/`teacher` own department) |
+| `GET` | `/api/departments/teachers` | `superadmin` | List active faculty candidates for HOD assignment |
+| `POST` | `/api/departments` | `superadmin` | Create department (`name`, `code`, optional `hod`) |
+| `PUT` | `/api/departments/:id` | `superadmin` | Update department title, code, or HOD |
+| `DELETE` | `/api/departments/:id` | `superadmin` | Delete department when free of classes/subjects/users |
 
 ---
 
-## 4. Classes (`/api/classes`)
+## 4. Classes & Subjects (`/api/classes`, `/api/subjects`)
 
-### `GET /api/classes`
-List cohorts/classes for an academic year.
-- **Access:** Protected (`superadmin`, `teacher`)
-- **Query Parameters:** `department` (MongoId), `semester` (1–8)
-
-### `GET /api/classes/:id/subjects`
-Get all subjects assigned to a specific class.
-- **Access:** Protected (`superadmin`, `teacher`)
-
-### `GET /api/classes/:id/faculty`
-Get all faculty members teaching in a specific class.
-- **Access:** Protected (`superadmin`, `teacher`)
-
-### `POST /api/classes`
-Create a cohort class for a specific semester.
-- **Access:** Protected (`superadmin`)
-- **Request Body:**
-```json
-{
-  "name": "CSE",
-  "department": "6afb0d8f...",
-  "semester": 3
-}
-```
-
-### `PUT /api/classes/:id`
-Update class details. Reassigning departments is blocked if subjects or students exist.
-- **Access:** Protected (`superadmin`)
-
-### `DELETE /api/classes/:id`
-Remove an empty class. Blocked if attendance history, subjects, or students are linked.
-- **Access:** Protected (`superadmin`)
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/classes` | All signed-in roles | List active-term classes (optional `?department`, `?semester`; supports `?includeAllTerms=true` for historical lookup) |
+| `GET` | `/api/classes/:id/subjects` | All signed-in roles | List subjects belonging to a class |
+| `GET` | `/api/classes/:id/faculty` | All signed-in roles | List faculty members teaching in a class |
+| `POST` | `/api/classes` | `superadmin` | Create class (`name`, `department`, `semester`, `section`) |
+| `PUT` | `/api/classes/:id` | `superadmin` | Update class details |
+| `DELETE` | `/api/classes/:id` | `superadmin` | Delete empty class |
+| `GET` | `/api/subjects` | `superadmin`, `hod`, `teacher`, `student` | List subjects scoped by role & active term |
+| `GET` | `/api/subjects/teachers` | `superadmin` | List teachers assignable to subjects |
+| `POST` | `/api/subjects` | `superadmin` | Create subject (Applied Sciences Sem 1–2 shared groups auto-sync via `sharedGroupId`) |
+| `PUT` | `/api/subjects/:id` | `superadmin` | Update subject name, code, credits, weekly periods, roomType, or teacher |
+| `DELETE` | `/api/subjects/:id` | `superadmin` | Delete subject if no marks or attendance exist |
 
 ---
 
-## 5. Subjects (`/api/subjects`)
+## 5. Users, Directory, Student Services & Offline Fee Receipts (`/api/users`)
 
-### `GET /api/subjects`
-List curriculum subjects. Filterable by department and class.
-- **Access:** Protected (`superadmin`, `teacher`)
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/users` | `superadmin`, `hod` | List users filtered by `role` (`faculty`/`hod`/`teacher`/`student`), `department` (HOD restricted to own dept), `class` (resolves Subject teachers + Class advisor for faculty), `active`, and `search` |
+| `GET` | `/api/users/teachers` | `superadmin`, `hod` | List active faculty (`hod` scoped to own department) |
+| `GET` | `/api/users/:id/profile-summary` | `superadmin`, `hod` | Complete student profile with Paid Fees (`feeCategory`/`feeDiscountPercent`), `receipts`, unified `performance` & `semesterResults`, and Hostel/Transport (`hod` own-dept only) |
+| `POST` | `/api/users` | `superadmin` | Create `hod`, `teacher`, or `student` account |
+| `PUT` | `/api/users/:id` | `superadmin` | Update account details (including toggling role between `teacher` and `hod`) |
+| `PATCH` | `/api/users/:id/status` | `superadmin` | Activate or suspend an account |
+| `PATCH` | `/api/users/:id/password` | `superadmin` | Admin password reset |
+| `PATCH` | `/api/users/:id/remove-from-class` | `superadmin` | Unassign student from class (`removedFromClassAt`) |
+| `POST` | `/api/users/students/upload` | `superadmin` | Bulk onboard up to 500 students from `.csv` |
+| `PUT` | `/api/users/classes/:classId/advisor` | `superadmin` | Assign/clear department faculty Class Advisor (Incharge) |
 
-### `POST /api/subjects`
-Register a new subject. If added to Applied Sciences (AS) in Semester 1 or 2, it is automatically shared across all peer cohorts via `sharedGroupId`.
-- **Access:** Protected (`superadmin`)
-- **Request Body:**
-```json
-{
-  "name": "Operating Systems",
-  "code": "BTCS501-18",
-  "department": "6afb0d8f...",
-  "class": "6afb0d8f...",
-  "teacher": "6afb4ef5...",
-  "type": "Theory",
-  "weeklyPeriods": 4,
-  "roomType": "Classroom",
-  "isLab": false
-}
-```
-
-### `PUT /api/subjects/:id`
-Update subject information, periods, or assigned teacher.
-
-### `DELETE /api/subjects/:id`
-Delete a subject. Blocked if any attendance or marks records are recorded for it.
+### Fees, Concessions & Receipt Endpoints
+- **`GET /api/users/me/services` (`student`):** Returns 8-semester fee ledger (Standard `₹50,000`, No Father `₹25,000`, No Parent `₹10,000`, `0%`/`10%`/`20%` discount, Hostel `₹20,000`, Transport `₹15,000`, Exam `₹1,500`), active semester progress, hostel/room, and student's `receipts`.
+- **`POST /api/users/me/fee-claims` (`student`):** Submit an offline receipt claim (`requestType: "receipt_claim"`, unique `receiptNo`, `amounts`, `paymentMode`, `paidDate`, `remarks`) or a discrepancy complaint (`requestType: "fee_complaint"`). Enforces uniqueness (`409` on duplicate active `receiptNo`) and notifies active superadmins.
+- **`PATCH /api/users/:id/services` (`superadmin`):** Update student `hostel`, `hostelRoom`, `usesTransport`, `feeCategory` (`standard` | `no_father` | `no_parent`), and `feeDiscountPercent` (`0` | `10` | `20`), resyncing unpaid head assessments.
+- **`PATCH /api/users/:id/fees/:semester` (`superadmin`):** Record semester `paid` amounts (`{ academic, hostel, transportation, exam }`) with optional/recommended unique `receiptNo`, `paymentMode`, `paidDate`, and `remarks`; creates an `approved` `FeeReceipt` record atomically (`409` if duplicate `receiptNo`).
+- **`GET /api/users/fee-receipts` (`superadmin`):** List receipts & student claims filtered by `status` (`pending` | `approved` | `rejected` | `all`), `source` (`admin` | `student_claim` | `all`), `semester`, `studentId`, and `search`, returning `{ receipts, pendingCount }`.
+- **`PATCH /api/users/fee-receipts/:receiptId/review` (`superadmin`):** Approve or reject a pending student fee request (`{ action: "approve" | "reject", receiptNo, amounts, adminRemarks }`). Approving credits `semesterFees`, marks the unique receipt `approved`, and notifies the student.
 
 ---
 
-## 6. Users & Student Services (`/api/users`)
+## 6. Attendance (`/api/attendance`) & Marks (`/api/marks`)
 
-### `GET /api/users`
-List managed student and teacher accounts with filters and live placement synchronization.
-- **Access:** Protected (`superadmin`)
-- **Query Parameters:** `role` (`teacher` | `student`), `department`, `class`, `active` (`true` | `false`), `search`
-
-### `POST /api/users`
-Create an individual student or teacher account.
-- **Access:** Protected (`superadmin`)
-- **Request Body (Student):**
-```json
-{
-  "name": "Jane Doe",
-  "email": "jane.doe@example.com",
-  "role": "student",
-  "department": "6afb0d8f...",
-  "class": "6afb0d8f...",
-  "section": "A",
-  "rollNo": "2026001",
-  "startingYear": 2026,
-  "password": "InitialPassword123"
-}
-```
-
-### `POST /api/users/students/upload`
-Bulk onboard students via CSV file upload (up to 500 records per upload).
-- **Access:** Protected (`superadmin`)
-- **Form Data:** `file` (.csv, max 1 MB)
-- **Required CSV Headers:** `name, email, departmentCode, className, semester, section, academicYear, rollNo, startingYear`
-
-### `PUT /api/users/classes/:classId/advisor`
-Assign a class incharge / advisor to a class.
-- **Access:** Protected (`superadmin`)
-
-### `PATCH /api/users/:id/services`
-Assign hostel, room number, or university transport to a student.
-- **Access:** Protected (`superadmin`)
-- **Request Body:**
-```json
-{
-  "hostel": "boys-hostel-a",
-  "hostelRoom": "B-302",
-  "usesTransport": true
-}
-```
-
-### `PATCH /api/users/:id/fees/:semester`
-Record fee payments received for a student for a specific semester (Semesters 1–8).
-- **Access:** Protected (`superadmin`)
-- **Request Body:**
-```json
-{
-  "paid": {
-    "academic": 40000,
-    "hostel": 20000,
-    "transportation": 15000,
-    "exam": 1500
-  }
-}
-```
-
-### `GET /api/users/me/services`
-Get personal fee breakdown, payment balances, and hostel room assignments across all 8 semesters.
-- **Access:** Protected (`student`)
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/attendance` | `teacher`, `hod` | Record lecture-by-lecture attendance |
+| `PUT` | `/api/attendance/:id` | `teacher`, `hod` | Edit attendance (marker or class advisor) |
+| `GET` | `/api/attendance/class/:classId/students` | `superadmin`, `hod`, `teacher` | Fetch student roster for a class |
+| `GET` | `/api/attendance/class/:classId` | `superadmin`, `hod`, `teacher` | View lecture attendance logs for a class |
+| `GET` | `/api/attendance/student/me` | `student` | View subject percentages, shortage alerts, and attendance log |
+| `POST` | `/api/marks` | `superadmin`, `hod`, `teacher` | Create marks entry (Theory `100`-mark scheme or Lab `50`-mark scheme) |
+| `PUT` | `/api/marks/:id` | `superadmin`, `hod`, `teacher` | Update component marks (`allowPartial` / historical validation preserved) |
+| `GET` | `/api/marks/class/:classId/subject/:subjectId` | `superadmin`, `hod`, `teacher` | Fetch class subject mark entries & totals |
+| `GET` | `/api/marks/student/me` | `student` | Fetch student's semester-grouped Theory + Lab results, unified percentages, CGPA (`percentage ÷ 10`), and credits |
 
 ---
 
-## 7. Attendance (`/api/attendance`)
+## 7. Timetable, Rooms & Faculty Leaves (`/api/timetable`, `/api/faculty`)
 
-### `POST /api/attendance`
-Submit lecture attendance for an assigned class and subject.
-- **Access:** Protected (`teacher` assigned to subject)
-- **Request Body:**
-```json
-{
-  "class": "6afb0d8f...",
-  "subject": "6afb1484...",
-  "date": "2026-11-17",
-  "lectureNo": 2,
-  "records": [
-    { "student": "6afb15ce...", "status": "present" },
-    { "student": "6afb15ce...", "status": "absent" }
-  ]
-}
-```
+### Timetable (`/api/timetable`)
+- `GET /config` (`superadmin`, `hod`, `teacher`) & `PUT /config` (`superadmin`): Manage RBPU 8-lecture timeline, lunch break, working days, and `autoFillLibraryGaps`.
+- `GET /rooms` (`superadmin`, `hod`, `teacher`) & `POST / PUT / DELETE /rooms` (`superadmin`): Manage rooms across the 8 canonical room types.
+- `GET /classes/:classId/data` & `GET /classes/:classId` (All roles, scoped): Retrieve class schedule & readiness data.
+- `PATCH /classes/:classId/status` (`superadmin`): Publish or revert schedule between `draft` and `published` (emits live WebSocket updates).
+- `POST /validate` (`superadmin`, `hod`, `teacher`) & `POST /generate` (`superadmin`): Pre-validate constraints and run heuristic generator.
+- `PUT /entries/:id` (`superadmin`): Manual slot edit with room/teacher clash validation (`LIBRARY` support).
+- `GET /faculty/:facultyId` (`superadmin`, `hod`, own `teacher`): Weekly faculty teaching schedule.
+- `GET /conflicts` & `POST /revalidate` (`superadmin`): Detect overlaps or recheck published timetables after room/leave changes.
+- `GET /classes/:classId/versions`, `GET /classes/:classId/versions/compare`, `POST /classes/:classId/versions/:versionId/restore`: Snapshot history, diffs, and rollback.
 
-### `PUT /api/attendance/:id`
-Edit previously marked attendance. Restricted to the marking teacher or the class advisor.
-- **Access:** Protected (`teacher`)
-
-### `GET /api/attendance/class/:classId`
-Retrieve lecture attendance history for a class, optionally filtered by subject or date.
-- **Access:** Protected (`teacher` teaching or advising class)
-
-### `GET /api/attendance/class/:classId/students`
-Get the roster of active students in a class.
-- **Access:** Protected (`teacher`)
-
-### `GET /api/attendance/student/me`
-Retrieve the authenticated student's full attendance history, overall percentage, subject-by-subject percentages, and shortage warnings below threshold.
-- **Access:** Protected (`student`)
+### Faculty Availability & Leaves (`/api/faculty`)
+- `GET /availability` & `PUT /:id/availability` (`superadmin`, `hod`, `teacher`): Preferred slots & daily/weekly/consecutive caps.
+- `GET /leaves`, `GET /:id/leave-analysis`, `POST /leaves` (`superadmin`, `hod`, `teacher`): Submit leave requests and compute affected timetable slots + conflict-free substitutes.
+- `PATCH /leaves/:leaveId` (`superadmin`) & `DELETE /leaves/:leaveId` (`superadmin`, `hod`, `teacher`): Approve/reject leave with substitute assignment or withdraw own pending leave.
 
 ---
 
-## 8. Marks (`/api/marks`)
+## 8. Syllabus Planner (`/api/syllabus`)
 
-### `POST /api/marks`
-Record evaluation marks for a student in a subject.
-- **Access:** Protected (`teacher` assigned to subject, or `superadmin`)
-- **Request Body:**
-```json
-{
-  "student": "6afb15ce...",
-  "subject": "6afb1484...",
-  "components": [
-    { "name": "MST 1", "marksObtained": 22, "maxMarks": 24, "group": "mst" },
-    { "name": "MST 2", "marksObtained": 20, "maxMarks": 24, "group": "mst" },
-    { "name": "Assignment 1", "marksObtained": 9, "maxMarks": 10, "group": "assignment" },
-    { "name": "Assignment 2", "marksObtained": 8, "maxMarks": 10, "group": "assignment" },
-    { "name": "Assignment 3", "marksObtained": 9, "maxMarks": 10, "group": "assignment" },
-    { "name": "Attendance", "marksObtained": 5, "maxMarks": 6, "group": "attendance" },
-    { "name": "Final Exam", "marksObtained": 48, "maxMarks": 60, "group": "final" }
-  ]
-}
-```
-
-### `PUT /api/marks/:id`
-Update an existing marks record.
-- **Access:** Protected (`teacher` assigned to subject, or `superadmin`)
-
-### `GET /api/marks/class/:classId/subject/:subjectId`
-View all student marks and computed totals for a specific subject offering.
-- **Access:** Protected (`teacher` assigned to subject, or `superadmin`)
-
-### `GET /api/marks/student/me`
-Retrieve comprehensive academic results, semester-wise marks cards, total percentages, and overall pass/fail status for the signed-in student.
-- **Access:** Protected (`student`)
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/syllabus/extract` | `superadmin` | Upload `.pdf` / `.txt` / `.md` / `.csv` syllabus to extract subjects, units, and hours |
+| `POST` | `/api/syllabus/calculate` | `superadmin`, `hod`, `teacher` | Compute exact semester lecture plan from weekly teaching hours & holiday calendar |
+| `GET` | `/api/syllabus` | All signed-in roles | List approved syllabi scoped to active term/role |
+| `POST` | `/api/syllabus/approve` | `superadmin` | Approve syllabus units and monthly lecture targets |
+| `GET` | `/api/syllabus/progress` | All signed-in roles | Track topic completion and behind-schedule flags |
+| `PATCH` | `/api/syllabus/plans/:planId` | `superadmin` | Update `SubjectLecturePlan` unit/target overrides |
+| `POST` | `/api/syllabus/plans/:planId/complete` | `superadmin`, `hod`, `teacher` | Toggle unit/topic completion |
+| `POST` | `/api/syllabus/notify-behind` | Signed-in role | Alert faculty on behind-schedule lecture plans |
 
 ---
 
-## 9. Timetable (`/api/timetable`)
+## 9. Announcements, Events, Notifications & Settings
 
-### `GET /api/timetable/configuration`
-Retrieve the timetable parameters (working days, period durations, breaks, lunch hour).
-- **Access:** Protected (`superadmin`, `teacher`)
-
-### `PUT /api/timetable/configuration`
-Update period timings and daily period counts.
-- **Access:** Protected (`superadmin`)
-
-### `GET /api/timetable/classes/:classId/data`
-Fetch combined scheduling requirements for a class (enrolled subjects, room availability, and existing schedule).
-- **Access:** Protected (`superadmin`, `teacher`, `student` in class)
-
-### `POST /api/timetable/validate`
-Check prerequisites (teacher assignments, period counts, room requirements) prior to schedule generation.
-- **Access:** Protected (`superadmin`)
-
-### `POST /api/timetable/generate`
-Run the scheduling heuristic to generate clash-free periods for a class cohort.
-- **Access:** Protected (`superadmin`)
-- **Request Body:** `{ "classId": "6afb0d8f...", "academicSession": "2026-27" }`
-
-### `GET /api/timetable/faculty/:facultyId`
-Retrieve the complete weekly schedule for a teacher across all classes.
-- **Access:** Protected (`superadmin`, or the specific `teacher`)
-
-### `GET /api/timetable/conflicts`
-Run conflict analysis identifying room overlaps, teacher overlaps, or cohort collisions.
-- **Access:** Protected (`superadmin`)
-
----
-
-## 10. University Settings (`/api/settings`)
-
-### `GET /api/settings`
-Get university-wide grading configuration, attendance threshold, and passing percentage.
-- **Access:** Protected (`superadmin`, `teacher`)
-
-### `PUT /api/settings`
-Update attendance threshold (e.g., 75%) or minimum passing percentage (e.g., 40%).
-- **Access:** Protected (`superadmin`)
-
----
-
-## 11. Announcements & Events
-
-### `GET /api/announcements`
-List notices scoped by user role, department, and class.
-- **Access:** Protected (`superadmin`, `teacher`)
-
-### `POST /api/announcements`
-Broadcast a notice at university, department, or class level.
-- **Access:** Protected (`superadmin`)
-
-### `GET /api/events`
-Query academic calendar events with optional date range filter (`from`, `to`).
-- **Access:** Protected (`superadmin`, `teacher`)
-
-### `POST /api/events`
-Add an academic event (e.g. `exam`, `holiday`, `workshop`, `deadline`).
-- **Access:** Protected (`superadmin`)
+- **`GET /api/announcements`** (`superadmin`, `hod`, `teacher`, `student`): Returns notices scoped by visibility & `targetRoles`.
+- **`POST /api/announcements`** (`superadmin`, `hod`, `teacher`): Create university/dept/class announcement with role targeting (`superadmin` can target any scope/roles; `hod` own dept/classes targeting teachers & students; `teacher` own assigned/advised classes targeting students), emitting live `announcement:created` Socket.IO events.
+- **`GET / PUT / POST / DELETE /api/events`**: Event & holiday calendar (`superadmin` / scoped `hod` / `teacher` management, student read).
+- **`GET /api/notifications`, `PATCH /read-all`, `PATCH /:id/read`**: Personal persisted notifications synced in real time with `NotificationBell`.
+- **`GET / PUT /api/settings`**: University passing percentage, attendance threshold, Theory marks components, default weekly Theory (`4`) / Lab (`2`) lectures, and current Odd/Even term settings.

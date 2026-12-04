@@ -1,154 +1,144 @@
 # Academic Operations & Domain Business Logic
 
-RBPU Hub implements domain logic aligned with Indian university statutory norms and semester systems. This document outlines the mathematical models, placement rules, grading schemes, and financial accounting logic.
+RBPU Hub encodes university statutory rules directly into pure, unit-tested domain modules. This guide documents the academic calendar, student progression & placement, dual Theory/Lab grading formulas, syllabus planning, timetable heuristics, and fee accounting rules.
 
 ---
 
-## 1. Academic Year Calculation Engine
+## 1. Academic Year & Active Semester Calendar
 
-The academic year runs on a **July to June** cycle evaluated in Indian Standard Time (`Asia/Kolkata`).
+Evaluated in Indian Standard Time (`Asia/Kolkata`), the institutional academic year runs from **1 August to 31 July**, split into two active terms:
 
-### Algorithm
+- **Odd Term (Semesters 1, 3, 5, 7):** **1 August – 10 January**
+- **Even Term (Semesters 2, 4, 6, 8):** **11 January – 31 July**
+
+### Algorithm (`server/utils/academicYear.js`)
 ```text
-Given: Local Date (year, month) where month is 1-indexed (1 = January, 12 = December)
+Given IST Date (year, month [1..12], day [1..31]):
 
-If month >= 7 (July through December):
-    startYear = year
-Else (January through June):
-    startYear = year - 1
+AcademicYear:
+  startYear = (month >= 8) ? year : (year - 1)
+  AcademicYear = startYear + "-" + String(startYear + 1).slice(-2)
 
-AcademicYear = startYear + "-" + (startYear + 1).slice(-2)
+ActiveSemesterTerm:
+  if (month == 1 and day >= 11) OR (month >= 2 and month <= 7) -> "even" (Sem 2, 4, 6, 8)
+  else -> "odd" (Sem 1, 3, 5, 7)
 ```
 
-### Examples
-| Calendar Date | Calculated Academic Year | Term Classification |
-| :--- | :--- | :--- |
-| **August 2026** | `2026-27` | Odd Semester Start |
-| **November 2026** | `2026-27` | Odd Semester Midterm / Final |
-| **January 2027** | `2026-27` | Even Semester Start |
-| **May 2027** | `2026-27` | Even Semester Exams |
-| **July 2027** | `2027-28` | New Academic Year Transition |
+### Calendar Examples
+| IST Date | Academic Year | Active Term | Active Semesters |
+| :--- | :---: | :---: | :---: |
+| **15 August 2026** | `2026-27` | Odd | 1, 3, 5, 7 |
+| **3 December 2026** | `2026-27` | Odd | 1, 3, 5, 7 |
+| **15 January 2027** | `2026-27` | Even | 2, 4, 6, 8 |
+| **20 July 2027** | `2026-27` | Even | 2, 4, 6, 8 |
+| **1 August 2027** | `2027-28` | Odd | 1, 3, 5, 7 |
 
-*Implementation: `server/utils/academicYear.js`*
+Classes, subjects, syllabi, timetables, and dashboard widgets filter automatically to the active term's semesters.
 
 ---
 
 ## 2. Student Progression & Semester Math
 
-A student's academic standing is derived mathematically from their matriculation year (`startingYear`).
+A student's live semester is derived from their matriculation year (`startingYear`) and does not rely on manual semester promotions (`server/utils/studentAcademic.js`):
 
-### Progression Model
-- **Semester 1 Start:** August 1st of `startingYear`.
-- **Term Number Formula:**
-  $$\text{Term} = 2 \times (\text{Current Year} - \text{Starting Year}) + (\text{Current Month} \ge 6 \; ? \; 1 : 0)$$
-  *(where month is 0-indexed: 6 corresponds to July).*
-- **Semester Cycles:**
-  - **Odd Semesters (1, 3, 5, 7):** Active from July through December.
-  - **Even Semesters (2, 4, 6, 8):** Active from January through June.
-- **Alumni Classification:** When $\text{Term} > 8$, the student's status automatically transitions to `alumni`, locking their final completed semester at 8.
+- **Cohort Start:** Semester 1 begins **1 August** of `startingYear`.
+- **Formula:**
+  $$\text{isEven} = (\text{month} = 1 \land \text{day} \ge 11) \lor (2 \le \text{month} \le 7)$$
+  $$\text{cycleStartYear} = \begin{cases} \text{year} & \text{if } \text{month} \ge 8 \\ \text{year} - 1 & \text{otherwise} \end{cases}$$
+  $$\text{Term} = 2 \times (\text{cycleStartYear} - \text{startingYear}) + (\text{isEven} \; ? \; 2 : 1)$$
+- **Alumni Transition:** When $\text{Term} > 8$ (after 31 July following Semester 8), `academicStatus` transitions to `alumni` with `currentSemester = null` and `lastCompletedSemester = 8`.
 
-### Lifecycle Matrix
-| Starting Year | As of Nov 2026 (Month 11) | Current Semester | Academic Status |
+### Progression Snapshot (as of December 2026, Odd Term)
+| Batch (`startingYear`) | Calculation | Current Semester | Status |
 | :---: | :---: | :---: | :---: |
 | **2026** | $2 \times 0 + 1 = 1$ | Semester 1 | Studying |
 | **2025** | $2 \times 1 + 1 = 3$ | Semester 3 | Studying |
 | **2024** | $2 \times 2 + 1 = 5$ | Semester 5 | Studying |
 | **2023** | $2 \times 3 + 1 = 7$ | Semester 7 | Studying |
-| **2022** | $2 \times 4 + 1 = 9$ | None (Passed Sem 8 in June 2026) | **Alumni** |
-
-*Implementation: `server/utils/studentAcademic.js`*
+| **2022** | $2 \times 4 + 1 = 9$ | — | **Alumni** |
 
 ---
 
 ## 3. Department Placement & Foundation Years
 
-In accordance with engineering curriculum structures, all students undergo a common foundation curriculum during their first year.
+Students follow a foundation-to-branch placement pipeline (`server/utils/studentPlacement.js`):
 
 ```mermaid
 flowchart TD
-    Admit["Student Admitted (CSE / IT / ME / CE)"] --> Year1["First Year (Semesters 1 & 2)"]
-    Year1 --> AS["Department: Applied Sciences (AS)"]
-    AS --> Shared["Common Foundation Subjects (Physics, Math, Basics)"]
-    
-    Shared --> Year2["Second Year (Semester 3)"]
-    Year2 --> Branch["Branch Department Allocation"]
-    Branch --> CSE["Department: CSE (Sem 3-8)"]
-    Branch --> IT["Department: IT (Sem 3-8)"]
-    Branch --> ME["Department: ME (Sem 3-8)"]
-    Branch --> CE["Department: CE (Sem 3-8)"]
-
-    CSE --> Grad["Semester 8 Completed -> Alumni"]
-    IT --> Grad
-    ME --> Grad
-    CE --> Grad
+    Admit["Student Admitted to CSE, IT, ME, or CE"] --> Year1["First Year: Semesters 1 and 2"]
+    Year1 --> AS["Department: Applied Sciences AS"]
+    AS --> Shared["Shared Foundation Subjects via sharedGroupId"]
+    Shared --> Year2["Second Year Onward: Semesters 3 to 8"]
+    Year2 --> Branch["Branch Department: CSE, IT, ME, or CE"]
+    Branch --> Alumni["Graduated Alumni Status after Sem 8"]
 ```
 
-### Placement Rules
-1. **Semesters 1 & 2:** Placed in the **Applied Sciences (`AS`)** department. Class name corresponds to their program, but the administrative department is `AS`.
-2. **Semesters 3 through 8:** Placed in their respective degree department (`CSE`, `IT`, `ME`, `CE`).
-3. **Alumni:** Remain mapped to Semester 8 of their degree department.
-
-### Shared Foundation Courses (`sharedGroupId`)
-When a course is added to Applied Sciences for Semester 1 or Semester 2:
-- The system checks all peer classes in Applied Sciences for that semester.
-- A single subject definition generates linked instances across all branch cohorts sharing a unique `sharedGroupId`.
-- Editing syllabus, periods, or teachers automatically synchronizes across all linked cohorts.
-
-*Implementation: `server/utils/studentPlacement.js` and `server/controllers/subjectController.js`*
+- **Semesters 1–2:** Administratively placed in **Applied Sciences (`AS`)** under their program cohort name. Foundation subjects created in `AS` synchronize across peer branch classes via `sharedGroupId`.
+- **Semesters 3–8:** Placed in their target degree department (`CSE`, `IT`, `ME`, `CE`).
+- **Sync Safety:** Automated startup and daily placement sync skips students explicitly unassigned from a class unless manually re-enrolled (`removedFromClassAt` guard).
 
 ---
 
-## 4. The 100-Mark Evaluation Scheme
+## 4. Dual Theory (100) + Practical/Lab (50) Evaluation Scheme
 
-The university employs a standardized 100-mark evaluation formula across all subjects.
+Evaluated via `server/utils/markingScheme.js` and `server/utils/calculations.js`, RBPU Hub supports both Theory subjects and Practical/Lab courses and aggregates them proportionally per semester and overall.
 
-### Assessment Component Breakdown
+### A. Theory Subjects (`100` Marks Total)
+| Category | Components | Component Max | Group Max | Group Key |
+| :--- | :--- | :---: | :---: | :--- |
+| **Mid-Semester Tests** | MST 1, MST 2 | 24 each | **24** (Internal) | `mst` |
+| **Assignments** | Assignment 1, 2, 3 | 10 each | **10** (Internal) | `assignment` |
+| **Attendance** | Attendance | 6 | **6** (Internal) | `attendance` |
+| **End-Semester Exam** | Final Exam | 60 | **60** (External) | `final` |
 
-| Category | Component Name | Count | Component Max | Category Max | Group Key |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **Mid-Semester Tests (MST)** | MST 1, MST 2 | 2 | 24 each | **24 Marks** | `mst` |
-| **Continuous Assignments** | Assignment 1, 2, 3 | 3 | 10 each | **10 Marks** | `assignment` |
-| **Attendance Weightage** | Attendance | 1 | 6 | **6 Marks** | `attendance` |
-| **End-Semester Examination** | Final Exam | 1 | 60 | **60 Marks** | `final` |
-| **Total Marks Possible** | — | **7** | — | **100 Marks** | — |
+$$\text{Theory Total} = \lceil (\text{MST}_1 + \text{MST}_2) / 2 \rceil + \lceil (A_1 + A_2 + A_3) / 3 \rceil + \lceil \text{Att} \rceil + \lceil \text{Final} \rceil \le 100$$
 
-### Rounding & Aggregation Formula
-1. **MST Average:**
-   $$\text{MST Score} = \left\lceil \frac{\text{MST}_1 + \text{MST}_2}{2} \right\rceil \le 24$$
-2. **Assignment Average:**
-   $$\text{Assignment Score} = \left\lceil \frac{\text{Assn}_1 + \text{Assn}_2 + \text{Assn}_3}{3} \right\rceil \le 10$$
-3. **Attendance Score:**
-   $$\text{Attendance Score} = \lceil \text{Attendance} \rceil \le 6$$
-4. **Final Exam Score:**
-   $$\text{Final Score} = \lceil \text{Final Exam} \rceil \le 60$$
-5. **Subject Total:**
-   $$\text{Total} = \text{MST Score} + \text{Assignment Score} + \text{Attendance Score} + \text{Final Score}$$
-6. **Pass / Fail Determination:**
-   $$\text{Result} = \begin{cases} 
-   \text{"pass"} & \text{if } \text{Total} \ge \text{passingPercentage (default 40%)} \\ 
-   \text{"fail"} & \text{if } \text{Total} < \text{passingPercentage} \\
-   \text{"incomplete"} & \text{if any required component is missing} 
-   \end{cases}$$
+### B. Practical / Lab Subjects (`50` Marks Total)
+Detected automatically when `subject.isLab`, `subject.type` is `Lab` / `Practical`, or subject name/code matches lab/practical/workshop (`defaultLabMarksComponents`):
 
-*Implementation: `server/utils/calculations.js` and `server/utils/markingScheme.js`*
+| Category | Component Name | Max Marks | Group Key |
+| :--- | :--- | :---: | :--- |
+| **Internal Lab Assessment (30)** | Practical, Viva 1, Viva 2 | 10 + 10 + 10 = **30** | `lab_internal` |
+| **External Evaluation (20)** | Final Exam | **20** | `lab_external` |
+
+Historical `Lab Record` and `External Practical Exam` entries remain supported seamlessly.
+
+### C. Combined Result & CGPA Calculation (`marksController.js`, `StudentMarksPage.jsx`)
+- Marks across Theory (`100`) and Lab (`50`) subjects are summed directly into a unified **Semester Result** (`totalObtained / totalMax`), combined **Percentage**, and **CGPA** (`percentage ÷ 10`), along with **Credits** earned vs. registered.
+- Student result status evaluates to `pass`, `fail`, or `incomplete` against the university passing threshold in `Settings` (default `40%`).
 
 ---
 
-## 5. Student Services & Fee Accounting Ledger
+## 5. Student Fee Structure, Concessions & Unique Offline Receipts
 
-Student accounts maintain a cumulative financial ledger covering all eight semesters of their degree.
+Managed by `server/utils/studentServices.js` and `server/models/FeeReceipt.js`:
 
-### Standard Semester Assessments
-Every semester assesses fees based on the student's operational usage:
-
-| Fee Category | Condition | Rate per Semester |
+### Standard Fee Package & Academic Concessions (Per Semester)
+| Fee Head | Plan / Condition | Amount / Semester |
 | :--- | :--- | :---: |
-| **Academic Tuition Fee** | Mandatory for all enrolled students | ₹40,000 |
-| **University Examination Fee** | Mandatory for all enrolled students | ₹1,500 |
-| **Hostel & Mess Fee** | Applicable if assigned to any of 4 hostels | ₹20,000 |
-| **University Transport Fee** | Applicable if `usesTransport == true` | ₹15,000 |
+| **Academic Tuition (Standard)** | Default student plan (`standard`) | **₹50,000** |
+| **Academic Tuition (No Father)** | Single parent concession (`no_father`) | **₹25,000** |
+| **Academic Tuition (No Parent)** | Full concession (`no_parent`) | **₹10,000** |
+| **Discount Eligibility** | `0%`, `10%`, or `20%` applied to academic tuition (`feeDiscountPercent`) | Applied to Academic Base |
+| **Hostel Fee** | Applicable when assigned to any of 4 campus hostels | **₹20,000** |
+| **Transportation Fee** | Applicable when `usesTransport == true` | **₹15,000** |
+| **Examination Fee** | Standard per-semester exam fee | **₹1,500** |
 
-### Fee Snapshot Preservation
-When a student changes hostel status (e.g., moves out after Semester 2), past assessed fees remain fixed in `semesterFees[semester].assessedHostel` to preserve financial audit histories.
+$$\text{Computed Academic Fee} = \text{round}\big(\text{Base}(\text{feeCategory}) \times (1 - \text{feeDiscountPercent} / 100)\big)$$
 
-*Implementation: `server/utils/studentServices.js`*
+### Offline Receipts & Student Verification Workflow
+1. **Unique Receipt Index:** Active (`pending` or `approved`) `FeeReceipt` records enforce a globally unique `receiptNo` (trimmed & uppercased) across all students and semesters via MongoDB partial unique indexing (`status: { $in: ['pending', 'approved'] }`).
+2. **Admin Fee Submission:** When Super Admin records offline fee payments (`PATCH /api/users/:id/fees/:semester`), attaching a unique `receiptNo` creates an `approved` receipt document alongside updating `studentServices.semesterFees`.
+3. **Student Receipt Claim / Complaint:** Students paying offline can submit their unique `receiptNo` and amount breakdown (`receipt_claim`) or raise a fee discrepancy query (`fee_complaint`) via `POST /api/users/me/fee-claims`, creating a `pending` `FeeReceipt` request.
+4. **Admin Verification Queue:** Super Admin reviews pending claims (`PATCH /api/users/fee-receipts/:receiptId/review`), either verifying & marking paid (crediting `semesterFees` and notifying the student) or rejecting with remarks.
+5. **Unpaid Assessment Sync vs. Historical Snapshots:** Updating a student's fee plan or facility updates unpaid head assessments (`paid === 0`) automatically while leaving settled/partially paid semester snapshots untouched.
+
+---
+
+## 6. Timetable Scheduling & Syllabus Pacing Engines
+
+- **Heuristic Timetable Engine (`server/utils/timetableScheduler.js`):**
+  - Default RBPU timeline supports **8 lectures/day (`09:00–16:30`)** with a single **12:21–13:10** lunch break.
+  - Enforces teacher availability & `maxConsecutivePeriods`, exact room matching across **8 canonical room types** (`server/utils/roomTypes.js`), consecutive lab blocks that never cross lunch/breaks, balanced daily loads, optional `LIBRARY` internal gap filling, and **draft / published** publishing with diff/restore snapshots (`TimetableVersion`).
+- **Syllabus Lecture Planner (`server/utils/syllabusPlanner.js`):**
+  - Parses compressed `.pdf`, `.txt`, `.md`, or `.csv` syllabi into structured units/topics and allocates monthly lecture targets proportionally across working days excluding holiday events (`4/wk` Theory, `2/wk` Practical defaults).
