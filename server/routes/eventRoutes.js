@@ -7,7 +7,7 @@ const checkValidation = require('../utils/authValidation')
 const router = express.Router()
 const canRead = [
   protect,
-  authorizeRoles('superadmin', 'hod', 'teacher'),
+  authorizeRoles('superadmin', 'hod', 'teacher', 'student'),
 ]
 const canManage = [protect, authorizeRoles('superadmin')]
 const eventTypes = [

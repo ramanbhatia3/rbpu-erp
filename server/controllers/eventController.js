@@ -49,6 +49,25 @@ async function getRelevantFilter(user) {
     return { $or: relevant }
   }
 
+  if (user.role === 'student') {
+    const relevant = [{ visibility: 'university' }]
+    const deptId = getDeptId(user)
+    const classId = user.class ? getId(user.class) : ''
+    if (deptId) {
+      relevant.push({
+        visibility: 'department',
+        department: deptId,
+      })
+    }
+    if (classId) {
+      relevant.push({
+        visibility: 'class',
+        class: classId,
+      })
+    }
+    return { $or: relevant }
+  }
+
   return { visibility: 'university' }
 }
 

@@ -252,6 +252,23 @@ async function updateConfiguration(req, res, next) {
 
 async function listRooms(req, res, next) {
   try {
+    const hodScoped = isHodRole(req.user.role)
+    const teacherScoped = req.user.role === 'teacher'
+    const userDeptId = getDeptId(req.user)
+
+    if ((hodScoped || teacherScoped) && !userDeptId) {
+      return res.status(403).json({ message: 'Your account is not assigned to a department.' })
+    }
+    if (
+      (hodScoped || teacherScoped) &&
+      req.query.department &&
+      String(req.query.department) !== userDeptId
+    ) {
+      return res.status(403).json({
+        message: 'You can only view rooms assigned to or shared with your department.',
+      })
+    }
+
     const config = await getDefaultConfiguration()
     if (!config.roomsCapacityMigrated) {
       await Room.updateMany({}, { $set: { capacity: 80 } })
@@ -264,14 +281,18 @@ async function listRooms(req, res, next) {
       filter.isAvailable = true
     }
 
-    if (req.query.department) {
-      if (req.query.includeShared === 'true') {
+    const effectiveDepartment = hodScoped || teacherScoped
+      ? userDeptId
+      : req.query.department
+
+    if (effectiveDepartment) {
+      if (req.query.includeShared === 'true' || hodScoped || teacherScoped) {
         filter.$or = [
-          { department: req.query.department },
-          { sharedDepartments: req.query.department },
+          { department: effectiveDepartment },
+          { sharedDepartments: effectiveDepartment },
         ]
       } else {
-        filter.department = req.query.department
+        filter.department = effectiveDepartment
       }
     }
 

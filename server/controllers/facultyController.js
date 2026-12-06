@@ -290,6 +290,16 @@ async function analyzeLeaveImpact(req, res, next) {
 
 async function createLeave(req, res, next) {
   try {
+    if (
+      req.user.role !== 'superadmin' &&
+      req.body.teacherId &&
+      String(req.body.teacherId) !== String(req.user._id)
+    ) {
+      return res.status(403).json({
+        message: 'You can only submit leave requests for yourself.',
+      })
+    }
+
     const teacherId = req.user.role === 'superadmin' && req.body.teacherId
       ? req.body.teacherId
       : req.user._id
