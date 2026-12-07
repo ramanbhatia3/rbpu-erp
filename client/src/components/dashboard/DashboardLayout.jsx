@@ -32,6 +32,7 @@ const menuIconPaths = {
   RS: 'M12 3 14.8 8.7 21 9.6l-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z',
   FI: 'M3 7.5h18M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM7 15h4',
   HS: 'M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6M9 9h.01M15 9h.01',
+  RP: 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M12 11v3M12 17h.01',
 }
 
 function MenuIcon({ code }) {
@@ -111,6 +112,7 @@ const roleMenus = {
     ['Timetable', 'TM'],
     ['Settings', 'SE'],
     ['Announcements', 'AN'],
+    ['Reports', 'RP'],
     ['Events', 'EV'],
   ],
   hod: [
@@ -124,6 +126,7 @@ const roleMenus = {
     ['Attendance', 'AT'],
     ['Marks', 'MK'],
     ['Announcements', 'AN'],
+    ['Reports', 'RP'],
     ['Events', 'EV'],
   ],
   teacher: [
@@ -135,6 +138,7 @@ const roleMenus = {
     ['Attendance', 'AT'],
     ['Marks', 'MK'],
     ['Announcements', 'AN'],
+    ['Reports', 'RP'],
     ['Events', 'EV'],
   ],
   student: [
@@ -144,6 +148,7 @@ const roleMenus = {
     ['Timetable', 'TM'],
     ['Results', 'RS'],
     ['Announcements', 'AN'],
+    ['Reports', 'RP'],
     ['Fees', 'FI'],
     ['Hostel', 'HS'],
   ],
@@ -199,6 +204,7 @@ function DashboardLayout({ user, role, children }) {
     role === 'superadmin' && location.pathname.endsWith('/settings')
   const isAnnouncementsPage =
     location.pathname.endsWith('/announcements')
+  const isReportsPage = location.pathname.endsWith('/reports')
   const isEventsPage = location.pathname.endsWith('/events')
   const isTimetablePage = location.pathname.endsWith('/timetable')
   const isSyllabusPage = location.pathname.endsWith('/syllabus')
@@ -250,6 +256,7 @@ function DashboardLayout({ user, role, children }) {
     if (isTeacherMarksPage || isAdminMarksPage) return 'Marks'
     if (isSettingsPage) return 'Settings'
     if (isAnnouncementsPage) return 'Announcements'
+    if (isReportsPage) return 'Reports'
     if (isEventsPage) return 'Events'
     return selectedMenu
   }
@@ -335,6 +342,11 @@ function DashboardLayout({ user, role, children }) {
 
     if (label === 'Announcements') {
       navigate(`/dashboard/${role}/announcements`)
+      return
+    }
+
+    if (label === 'Reports') {
+      navigate(`/dashboard/${role}/reports`)
       return
     }
 

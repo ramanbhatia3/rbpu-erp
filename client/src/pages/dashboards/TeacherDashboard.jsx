@@ -25,6 +25,7 @@ const teacherQuickActions = [
   { label: 'My Timetable', hint: 'Weekly periods', to: '/dashboard/teacher/timetable', icon: 'calendar', accent: 'amber' },
   { label: 'Availability', hint: 'Leaves & slots', to: '/dashboard/teacher/timetable?tab=availability', icon: 'clock', accent: 'slate' },
   { label: 'Class Notice', hint: 'Alert students', to: '/dashboard/teacher/announcements', icon: 'megaphone', accent: 'rose' },
+  { label: 'Student Reports', hint: 'Advisor queue', to: '/dashboard/teacher/reports', icon: 'clipboard', accent: 'amber' },
 ]
 
 function TeacherDashboard({ user }) {

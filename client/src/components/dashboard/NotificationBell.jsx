@@ -11,6 +11,7 @@ const categoryColors = {
   syllabus: 'purple',
   leave: 'yellow',
   room: 'red',
+  report: 'amber',
   system: 'slate',
 }
 

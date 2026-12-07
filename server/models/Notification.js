@@ -21,7 +21,7 @@ const notificationSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ['timetable', 'syllabus', 'leave', 'room', 'system'],
+      enum: ['timetable', 'syllabus', 'leave', 'room', 'report', 'system'],
       default: 'system',
     },
     linkPath: {

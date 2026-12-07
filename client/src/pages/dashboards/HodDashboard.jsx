@@ -25,6 +25,7 @@ const hodQuickActions = [
   { label: 'Syllabus Status', hint: 'Remind & log', to: '/dashboard/hod/syllabus', icon: 'book', accent: 'blue' },
   { label: 'Attendance', hint: 'Mark & history', to: '/dashboard/hod/attendance', icon: 'check', accent: 'emerald' },
   { label: 'Announcements', hint: 'Dept & class notice', to: '/dashboard/hod/announcements', icon: 'megaphone', accent: 'rose' },
+  { label: 'Student Reports', hint: 'HOD escalations', to: '/dashboard/hod/reports', icon: 'clipboard', accent: 'amber' },
 ]
 
 const ttStatusBadges = {

@@ -62,6 +62,12 @@ function StudentDashboard({ user }) {
         >
           View Class Timetable
         </Link>
+        <Link
+          to="/dashboard/student/reports"
+          className="inline-flex min-h-10 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+        >
+          Report a Problem
+        </Link>
       </div>
 
       <StudentProfileCard />

@@ -26,6 +26,7 @@ const adminQuickActions = [
   { label: 'Timetables', hint: 'Generate & publish', to: '/dashboard/superadmin/timetable', icon: 'calendar', accent: 'amber' },
   { label: 'Leave Approvals', hint: 'Faculty substitutes', to: '/dashboard/superadmin/timetable?tab=faculty', icon: 'clock', accent: 'rose' },
   { label: 'Announcements', hint: 'Broadcast notices', to: '/dashboard/superadmin/announcements', icon: 'megaphone', accent: 'blue' },
+  { label: 'Student Reports', hint: 'Admin escalations', to: '/dashboard/superadmin/reports', icon: 'clipboard', accent: 'amber' },
 ]
 
 function getId(value) {

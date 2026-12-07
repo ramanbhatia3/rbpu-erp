@@ -17,6 +17,7 @@ import StudentServicePage from './StudentServicePage'
 import FeesHostelPage from './FeesHostelPage'
 import AnnouncementsPage from './AnnouncementsPage'
 import EventsPage from './EventsPage'
+import ReportsPage from './ReportsPage'
 import TimetablePage from './TimetablePage'
 import SyllabusPage from './SyllabusPage'
 import HodDashboard from './dashboards/HodDashboard'
@@ -92,6 +93,8 @@ function DashboardPage() {
     location.pathname === `/dashboard/${dashboardRole}/marks`
   const isAnnouncementsPage =
     location.pathname === `/dashboard/${dashboardRole}/announcements`
+  const isReportsPage =
+    location.pathname === `/dashboard/${dashboardRole}/reports`
   const isEventsPage =
     ['superadmin', 'hod', 'teacher'].includes(dashboardRole) &&
     location.pathname === `/dashboard/${dashboardRole}/events`
@@ -102,7 +105,7 @@ function DashboardPage() {
     location.pathname === `/dashboard/${dashboardRole}/syllabus`
   const isAdminPage =
     dashboardRole === 'superadmin' &&
-    [isDepartmentsPage, isTeachersPage, isStudentsPage, isFeesHostelPage, isAdminMarksPage, isClassesPage, isSubjectsPage, isSettingsPage, isSyllabusPage]
+    [isDepartmentsPage, isTeachersPage, isStudentsPage, isFeesHostelPage, isAdminMarksPage, isClassesPage, isSubjectsPage, isSettingsPage, isSyllabusPage, isReportsPage]
       .some(Boolean)
   const isRolePage =
     dashboardRole === 'hod'
@@ -117,6 +120,7 @@ function DashboardPage() {
           isTeacherMarksPage,
           isAnnouncementsPage,
           isEventsPage,
+          isReportsPage,
         ].some(Boolean)
       : dashboardRole === 'teacher'
         ? [
@@ -128,6 +132,7 @@ function DashboardPage() {
             isTeacherMarksPage,
             isAnnouncementsPage,
             isEventsPage,
+            isReportsPage,
           ].some(Boolean)
         : dashboardRole === 'student'
           ? [
@@ -138,9 +143,10 @@ function DashboardPage() {
               isAnnouncementsPage,
               isStudentFeesPage,
               isStudentHostelPage,
+              isReportsPage,
             ].some(Boolean)
           : dashboardRole === 'superadmin'
-            ? [isAdminPage, isTimetablePage, isAnnouncementsPage, isEventsPage].some(Boolean)
+            ? [isAdminPage, isTimetablePage, isAnnouncementsPage, isEventsPage, isReportsPage].some(Boolean)
             : false
 
   if (
@@ -155,6 +161,7 @@ function DashboardPage() {
       return dashboardRole === 'student' ? <StudentTimetablePage /> : <TimetablePage />
     }
     if (isSyllabusPage) return <SyllabusPage />
+    if (isReportsPage) return <ReportsPage />
     if (isEventsPage) return <EventsPage />
     if (isAnnouncementsPage) return <AnnouncementsPage />
     if (isDepartmentsPage) return <DepartmentsPage />
