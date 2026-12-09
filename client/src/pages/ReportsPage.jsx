@@ -157,9 +157,10 @@ function ReportsPage() {
   const [counts, setCounts] = useState({ total: 0, raised: 0, fixed: 0, cancelled: 0, pendingAction: 0 })
   const [advisedClasses, setAdvisedClasses] = useState([])
   const [departments, setDepartments] = useState([])
-  const [studentClassInfo, setStudentClassInfo] = useState(null)
+  const [studentClass, setStudentClass] = useState(null)
 
   const [statusFilter, setStatusFilter] = useState('')
+  const [onlyPendingAction, setOnlyPendingAction] = useState(false)
   const [levelFilter, setLevelFilter] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [deptFilter, setDeptFilter] = useState('')
@@ -186,7 +187,7 @@ function ReportsPage() {
     submitting: false,
   })
 
-  const [timelineReport, setTimelineReport] = useState(null)
+  const [timelineSnapshot, setTimelineSnapshot] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -203,6 +204,7 @@ function ReportsPage() {
         setReports(data.reports || [])
         setCounts(data.counts || { total: 0, raised: 0, fixed: 0, cancelled: 0, pendingAction: 0 })
         setAdvisedClasses(data.advisedClasses || [])
+        if (data.studentClass) setStudentClass(data.studentClass)
         setLoadError('')
       })
       .catch((error) => {
@@ -221,28 +223,17 @@ function ReportsPage() {
   }, [statusFilter, levelFilter, categoryFilter, deptFilter, search, isAdmin, reloadKey])
 
   useEffect(() => {
+    if (!isAdmin) return undefined
     let active = true
-    if (isAdmin) {
-      api.get('/departments')
-        .then(({ data }) => {
-          if (active) setDepartments(data.departments || [])
-        })
-        .catch(() => {})
-    }
-    if (isStudent && user.class) {
-      const classId = typeof user.class === 'string' ? user.class : user.class?._id
-      if (classId) {
-        api.get(`/timetable/classes/${classId}/data`)
-          .then(({ data }) => {
-            if (active) setStudentClassInfo(data.class || null)
-          })
-          .catch(() => {})
-      }
-    }
+    api.get('/departments')
+      .then(({ data }) => {
+        if (active) setDepartments(data.departments || [])
+      })
+      .catch(() => {})
     return () => {
       active = false
     }
-  }, [isAdmin, isStudent, user.class])
+  }, [isAdmin])
 
   useSocketEvent('report:updated', () => {
     setReloadKey((k) => k + 1)
@@ -348,7 +339,31 @@ function ReportsPage() {
     }
   }
 
-  const advisorNameOnStudentClass = studentClassInfo?.advisor?.name || ''
+  const advisorNameOnStudentClass = studentClass?.advisor?.name || ''
+  const hodNameOnStudentDept = studentClass?.department?.hod?.name || ''
+
+  const visibleReports = useMemo(() => {
+    if (!onlyPendingAction || isStudent) return reports
+    return reports.filter((item) => Boolean(item.permissions?.canFix || item.permissions?.canPromote))
+  }, [reports, onlyPendingAction, isStudent])
+
+  const timelineReport = useMemo(() => {
+    if (!timelineSnapshot?._id) return null
+    return reports.find((item) => item._id === timelineSnapshot._id) || timelineSnapshot
+  }, [reports, timelineSnapshot])
+
+  const hasActiveFilters = Boolean(
+    statusFilter || onlyPendingAction || levelFilter || categoryFilter || (isAdmin && deptFilter) || search.trim(),
+  )
+
+  function clearAllFilters() {
+    setStatusFilter('')
+    setOnlyPendingAction(false)
+    setCategoryFilter('')
+    setLevelFilter('')
+    setDeptFilter('')
+    setSearch('')
+  }
 
   return (
     <div className="space-y-6">
@@ -364,7 +379,7 @@ function ReportsPage() {
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600 dark:text-[#9ca3b4]">
               {headerCopy.subtitle}
             </p>
-            {isTeacher && advisedClasses.length > 0 && (
+            {(isTeacher || isHod) && advisedClasses.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-slate-500 dark:text-[#8a919e]">
                   Advised Classes:
@@ -374,6 +389,17 @@ function ReportsPage() {
                     {formatClassLabel(cls)}
                   </Badge>
                 ))}
+              </div>
+            )}
+            {isStudent && activeClassRecord && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Badge color="slate">{formatClassLabel(activeClassRecord)}</Badge>
+                <Badge color={advisorNameOnStudentClass ? 'blue' : 'amber'}>
+                  Class Advisor: {advisorNameOnStudentClass || 'Not assigned (Auto HOD route)'}
+                </Badge>
+                {hodNameOnStudentDept && (
+                  <Badge color="purple">HOD: {hodNameOnStudentDept}</Badge>
+                )}
               </div>
             )}
           </div>
@@ -425,29 +451,55 @@ function ReportsPage() {
       </div>
 
       <Card className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-4 dark:border-[#242730]">
-          {[
-            { value: '', label: 'All Statuses' },
-            { value: 'raised', label: 'Raised' },
-            { value: 'fixed', label: 'Fixed' },
-            { value: 'cancelled', label: 'Cancelled' },
-          ].map((tab) => {
-            const active = statusFilter === tab.value
-            return (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4 dark:border-[#242730]">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { value: '', label: 'All Statuses' },
+              { value: 'raised', label: 'Raised' },
+              { value: 'fixed', label: 'Fixed' },
+              { value: 'cancelled', label: 'Cancelled' },
+            ].map((tab) => {
+              const active = statusFilter === tab.value && !onlyPendingAction
+              return (
+                <button
+                  key={tab.value || 'all'}
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter(tab.value)
+                    setOnlyPendingAction(false)
+                  }}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                    active
+                      ? 'bg-blue-700 text-white shadow-sm dark:bg-blue-600'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#1f2229] dark:text-[#cbd5e1] dark:hover:bg-[#272b35]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+            {!isStudent && counts.pendingAction > 0 && (
               <button
-                key={tab.value || 'all'}
                 type="button"
-                onClick={() => setStatusFilter(tab.value)}
+                onClick={() => {
+                  setOnlyPendingAction((cur) => !cur)
+                  setStatusFilter('')
+                }}
                 className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
-                  active
-                    ? 'bg-blue-700 text-white shadow-sm dark:bg-blue-600'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#1f2229] dark:text-[#cbd5e1] dark:hover:bg-[#272b35]'
+                  onlyPendingAction
+                    ? 'bg-amber-600 text-white shadow-sm dark:bg-amber-500'
+                    : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-200'
                 }`}
               >
-                {tab.label}
+                Awaiting My Action ({counts.pendingAction})
               </button>
-            )
-          })}
+            )}
+          </div>
+          {hasActiveFilters && (
+            <Button variant="secondary" size="sm" onClick={clearAllFilters}>
+              Clear Filters
+            </Button>
+          )}
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -496,12 +548,7 @@ function ReportsPage() {
               <Button
                 variant="secondary"
                 className="w-full"
-                onClick={() => {
-                  setStatusFilter('')
-                  setCategoryFilter('')
-                  setLevelFilter('')
-                  setSearch('')
-                }}
+                onClick={clearAllFilters}
               >
                 Clear Filters
               </Button>
@@ -518,7 +565,7 @@ function ReportsPage() {
 
       {loading ? (
         <Loader message="Loading problem reports..." />
-      ) : reports.length === 0 ? (
+      ) : visibleReports.length === 0 ? (
         <EmptyState
           title="No problem reports match your view"
           description={
@@ -527,14 +574,16 @@ function ReportsPage() {
               : 'No student problem reports are currently queued at this level or matching the selected filters.'
           }
           action={
-            isStudent ? (
+            hasActiveFilters ? (
+              <Button variant="secondary" onClick={clearAllFilters}>Reset Filters</Button>
+            ) : isStudent ? (
               <Button onClick={() => setCreateOpen(true)}>+ Raise First Report</Button>
             ) : undefined
           }
         />
       ) : (
         <div className="space-y-4">
-          {reports.map((report) => {
+          {visibleReports.map((report) => {
             const sBadge = STATUS_BADGE[report.status] || STATUS_BADGE.raised
             const stageBadge = getStageBadge(report)
             const pBadge = PRIORITY_BADGE[report.priority] || PRIORITY_BADGE.medium
@@ -568,7 +617,7 @@ function ReportsPage() {
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => setTimelineReport(report)}
+                      onClick={() => setTimelineSnapshot(report)}
                     >
                       View Timeline
                     </Button>
@@ -808,7 +857,7 @@ function ReportsPage() {
       {/* Audit Timeline Modal */}
       <Modal
         isOpen={Boolean(timelineReport)}
-        onClose={() => setTimelineReport(null)}
+        onClose={() => setTimelineSnapshot(null)}
         title={`Report Timeline · ${timelineReport?.reportCode || ''}`}
         className="max-w-xl"
       >

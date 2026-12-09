@@ -504,7 +504,9 @@ async function getClassTimetableData(req, res, next) {
 
     const [classRecord, subjects, rooms, existingTimetable, configuration, enrolledStudents] =
       await Promise.all([
-        Class.findById(req.params.classId).populate('department', 'name code'),
+        Class.findById(req.params.classId)
+          .populate('department', 'name code')
+          .populate('advisor', 'name email role'),
         Subject.find({ class: req.params.classId })
           .populate('teacher', 'name email department')
           .populate('department', 'name code')

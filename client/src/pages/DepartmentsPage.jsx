@@ -269,12 +269,14 @@ function DepartmentsPage() {
     [classes, departmentId],
   )
 
-  const departmentTeachers = useMemo(
-    () => teachers.filter(
-      (teacher) => String(teacher.department?._id || teacher.department) === departmentId,
-    ),
-    [teachers, departmentId],
-  )
+  const departmentTeachers = useMemo(() => {
+    const hodId = String(selectedDepartment?.hod?._id || selectedDepartment?.hod || '')
+    return teachers.filter(
+      (teacher) =>
+        String(teacher.department?._id || teacher.department) === departmentId ||
+        (hodId && String(teacher._id) === hodId),
+    )
+  }, [teachers, departmentId, selectedDepartment])
 
   async function handleDepartmentSubmit(event) {
     event.preventDefault()
@@ -766,7 +768,10 @@ function DepartmentsPage() {
             onChange={(event) => updateForm(setDepartmentForm, event)}
             options={[
               { value: '', label: 'No HOD assigned' },
-              ...teachers.map((teacher) => ({ value: teacher._id, label: `${teacher.name} (${teacher.email})` })),
+              ...teachers.map((teacher) => ({
+              value: teacher._id,
+              label: `${teacher.name}${teacher.role === 'hod' ? ' (HOD)' : ''} (${teacher.email})`,
+            })),
             ]}
           />
           <div className="flex justify-end gap-3">
@@ -1294,7 +1299,10 @@ function ClassDetail({
           onChange={(event) => onAdvisorChange(event.target.value)}
           options={[
             { value: '', label: 'No incharge assigned' },
-            ...teachers.map((teacher) => ({ value: teacher._id, label: `${teacher.name} (${teacher.email})` })),
+            ...teachers.map((teacher) => ({
+              value: teacher._id,
+              label: `${teacher.name}${teacher.role === 'hod' ? ' (HOD)' : ''} (${teacher.email})`,
+            })),
           ]}
         />
         <Button onClick={onSaveAdvisor} disabled={savingAdvisor}>

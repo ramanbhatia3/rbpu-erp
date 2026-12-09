@@ -590,7 +590,7 @@ function DashboardLayout({ user, role, children }) {
 
         <main className="flex-1 px-3.5 py-4 sm:px-6 sm:py-6 lg:px-7 xl:px-8 2xl:px-10 2xl:py-8">
           <div className="mx-auto w-full max-w-[92rem] 2xl:max-w-[104rem]">
-            {isDepartmentsPage || isTeachersPage || isStudentsPage || isFeesHostelPage || isAdminMarksPage || isClassesPage || isSubjectsPage || isSyllabusPage || isAttendancePage || isTeacherMarksPage || isStudentAttendancePage || isStudentMarksPage || isStudentFeesPage || isStudentHostelPage || isSettingsPage || isAnnouncementsPage || isEventsPage || isTimetablePage ? (
+            {isDepartmentsPage || isTeachersPage || isStudentsPage || isFeesHostelPage || isAdminMarksPage || isClassesPage || isSubjectsPage || isSyllabusPage || isAttendancePage || isTeacherMarksPage || isStudentAttendancePage || isStudentMarksPage || isStudentFeesPage || isStudentHostelPage || isSettingsPage || isAnnouncementsPage || isReportsPage || isEventsPage || isTimetablePage ? (
               <motion.div
                 key={location.pathname}
                 className="page-content"

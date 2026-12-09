@@ -1,5 +1,4 @@
 const {
-  LAB_ROOM_TYPES,
   doesRoomMatchSubjectType,
   getRoomAffinityScore,
   inferRoomTypeForSubject,

@@ -147,7 +147,7 @@ router.put(
   ...superadminOnly,
   param('classId').isMongoId().withMessage('Class ID is invalid.'),
   body('advisor')
-    .optional({ nullable: true })
+    .optional({ values: 'falsy' })
     .isMongoId()
     .withMessage('Advisor must be a valid user ID.'),
   checkValidation,

@@ -1,6 +1,6 @@
 # RBPU Hub
 
-**RBPU Hub** is a full-stack university ERP portal built for academic operations, live attendance tracking, theory & lab grading, automated timetable scheduling, syllabus lecture planning, fee & receipt management, and real-time institutional communication.
+**RBPU Hub** is a full-stack university ERP portal built for academic operations, live attendance tracking, theory & lab grading, automated timetable scheduling, syllabus lecture planning, fee & receipt management, multi-tier student problem reporting, and real-time institutional communication.
 
 Pairing a **React 19** Single-Page Application with an **Express v5 + Socket.IO + MongoDB** REST & real-time API, RBPU Hub enforces a strict 4-tier role hierarchy (`superadmin > hod > teacher > student`) with tailored workspaces for **Super Admins**, **Heads of Department (HODs)**, **Teachers**, and **Students**.
 
@@ -47,24 +47,25 @@ For full technical specifications, see [Architecture Documentation](docs/ARCHITE
 - **Departments, Classes & Subjects:** Manage university departments, assign HODs, administer Odd/Even active-term classes (Semesters 1–8) with Class Advisors (Incharges), and configure subjects with Applied Sciences shared groups.
 - **Faculty & Student Directories:** Role/Department/Class/Status filtering for Teachers & HODs (`TeacherUsersPage`), search-first student directory (`StudentUsersPage`) with unified **View Profile** (Paid Fees, CGPA/Results, Hostel & Transport), account suspension, password resets, and 500-row CSV bulk onboarding.
 - **Fees, Concessions & Offline Receipt Verification:** Manage **Standard (₹50,000)**, **No Father (₹25,000)**, and **No Parent (₹10,000)** tuition plans plus **10% / 20%** discounts alongside Hostel (`₹20,000`), Transport (`₹15,000`), and Exam (`₹1,500`) fees; assign unique offline receipt numbers; and verify or reject student-submitted offline receipt claims and fee complaints (`FeesHostelPage`).
-- **Marks, Syllabus & Timetables:** Configure evaluation weights, enter/override marks, upload/extract syllabus PDFs and approve lecture plans, manage rooms (`8 canonical room types`), handle faculty leave substitutions, and generate/publish/restore draft & published timetables.
+- **Marks, Syllabus & Timetables:** Configure evaluation weights, enter/override marks, upload/extract syllabus PDFs and approve lecture plans, manage department rooms (`8 canonical room types` + domain labs), handle faculty leave substitutions, and generate/publish/restore draft & published timetables.
+- **Problem Reporting & Resolution Desk:** Review escalated student problem reports promoted by Class Advisors and HODs, mark issues `Fixed` or `Cancelled` with resolution remarks, and filter reports by department, priority, and category.
 - **Scoped Announcements & Events:** Post university-, department-, or class-wide announcements with granular `targetRoles` visibility (`HODs only`, `HODs & Teachers`, `All`) and manage institutional events.
 
 ### Head of Department (HOD) Workspace
-- **HOD Overview & Own-Department Isolation:** Combines faculty teaching tools with read-only departmental oversight strictly scoped to the HOD's department (`GET /api/dashboard/overview`).
-- **Departmental Oversight:** View department faculty workloads, classes, student profiles (`View Profile` including paid fees, results, hostel), department timetables, attendance alerts, and syllabus completion tracking.
+- **HOD Overview & Own-Department Isolation:** Combines faculty teaching tools with departmental governance strictly scoped to the HOD's own/headed department(s) (`GET /api/dashboard/overview`).
+- **Departmental Oversight & Escalated Reports:** View department faculty workloads, classes, student profiles (`View Profile` including paid fees, results, hostel), department timetables, attendance alerts, syllabus completion tracking, and handle student reports promoted from Class Advisors (`Fix`, `Cancel`, or `Promote` to Admin).
 - **Scoped Announcements & Teaching:** Publish department- or class-scoped announcements targeted to Teachers and/or Students, plus mark attendance, enter marks, view weekly schedule, and submit leaves.
 
 ### Teacher Workspace
-- **Teaching Dashboard:** Live view of today's classes, taught subjects, behind-schedule lecture alerts, leave status, and weekly timetable.
-- **Lecture Attendance & Marks:** Record lecture-by-lecture attendance (editable by marker or class advisor) and enter multi-component Theory (100) / Practical Lab (50) marks for assigned classes.
+- **Teaching Dashboard:** Live view of today's classes, taught subjects, behind-schedule lecture alerts, leave status, open Class Advisor report counts, and weekly timetable.
+- **Lecture Attendance, Marks & Class Advisor Reports:** Record lecture-by-lecture attendance (editable by marker or class advisor), enter multi-component Theory (100) / Practical Lab (50) marks for assigned classes, and act as first-tier reviewer (`Fix`, `Cancel`, or `Promote` to HOD) for reports in advised classes.
 - **Syllabus & Class Announcements:** Track unit/topic lecture completion against monthly targets and post announcements restricted to assigned/advised classes.
 
 ### Student Workspace
 - **Student Profile & Progress:** View calculated current semester, batch matriculation year, roll number, digital ID card, and update editable personal/guardian/school profile fields.
 - **Unified Semester Results:** Inspect Semester 1–8 combined results with internal + external marks, unified total/percentage across Theory (`100`) and Lab (`50`) subjects, CGPA (`percentage ÷ 10`), earned credits, and `Pass` / `Reappear` status.
 - **Attendance, Timetable & Syllabus:** Real-time attendance percentages with shortage alerts (< 75%), class weekly timetable, and subject syllabus unit/topic progress.
-- **My Fees, Offline Receipts & Fee Queries:** View active fee plan/discount, up-to-current-semester dues vs. paid totals, printable verified receipt slips, and submit unique offline receipt numbers or fee complaints (`POST /api/users/me/fee-claims`) for admin verification.
+- **My Fees, Offline Receipts & Problem Reporting:** View active fee plan/discount, up-to-current-semester dues vs. paid totals, printable verified receipt slips, submit unique offline receipt claims/fee complaints (`POST /api/users/me/fee-claims`), and raise problem reports tracked live across `Class Advisor -> HOD -> Admin` escalation stages (`Raised`, `Fixed`, `Cancelled`).
 
 ---
 
@@ -86,18 +87,18 @@ For full technical specifications, see [Architecture Documentation](docs/ARCHITE
 │   ├── src/
 │   │   ├── components/         # UI primitives, dashboard widgets, NotificationBell, timetable tabs
 │   │   ├── context/            # AuthContext & SocketContext real-time state
-│   │   ├── hooks/              # useSocketEvent, useLiveDateTimeLabel
+│   │   ├── hooks/              # useSocketEvent, useReportCounts, useLiveDateTimeLabel
 │   │   ├── pages/              # 20+ workspace pages & role dashboards (SuperAdmin, HOD, Teacher, Student)
 │   │   ├── services/           # Axios API client with Bearer JWT & timeout config
-│   │   └── utils/              # Client formatters, RBAC helpers, fee structure helpers
+│   │   └── utils/              # Client formatters, classDisplay, roomTypes & fee structure helpers
 │   ├── README.md
 │   └── package.json
 ├── server/                     # Express v5 REST API + Socket.IO server
 │   ├── config/                 # MongoDB connection setup
-│   ├── controllers/            # 15 domain controllers
+│   ├── controllers/            # 16 domain controllers
 │   ├── middleware/             # JWT protect & role RBAC middleware
-│   ├── models/                 # 18 Mongoose schemas
-│   ├── routes/                 # Express routes, validators, & integration/unit tests
+│   ├── models/                 # 19 Mongoose schemas
+│   ├── routes/                 # 17 route modules + unit/E2E integration tests
 │   ├── scripts/                # Seed, syllabus backfill, and student fee/receipt backfill scripts
 │   ├── utils/                  # Academic calendar, grading, fees, placement, syllabus & scheduler engines
 │   ├── socket.js               # Socket.IO JWT auth, room isolation & event dispatchers
@@ -147,7 +148,7 @@ npm run dev
 | :--- | :--- | :--- |
 | `server` | `npm run dev` | Start backend Express + Socket.IO API with Nodemon (`http://localhost:5000`) |
 | `server` | `npm start` | Start backend in production mode |
-| `server` | `npm test` | Run backend unit/RBAC test suite (`node --test`, 75 tests) |
+| `server` | `npm test` | Run backend unit/RBAC test suite (`node --test`, 77 tests) |
 | `server` | `npm run seed` | Create initial `superadmin` account from `.env` |
 | `client` | `npm run dev` | Start Vite dev server (`http://localhost:5173`) |
 | `client` | `npm run build` | Bundle client production build into `client/dist/` |
@@ -172,8 +173,8 @@ For detailed mathematical specifications, see [Academic Domain Logic Guide](docs
 
 ## 8. In-Depth Documentation
 
-- **[System Architecture & Design](docs/ARCHITECTURE.md)** — Tiers, 18-collection data model, 4-role RBAC matrix, Socket.IO architecture, and scheduling engine
-- **[REST API Reference](docs/API_REFERENCE.md)** — Complete endpoint reference across all 15 mounted `/api/*` modules
+- **[System Architecture & Design](docs/ARCHITECTURE.md)** — Tiers, 19-collection data model, 4-role RBAC matrix, Socket.IO architecture, and scheduling engine
+- **[REST API Reference](docs/API_REFERENCE.md)** — Complete endpoint reference across all 17 mounted `/api/*` modules
 - **[Academic Domain Logic](docs/ACADEMIC_DOMAIN_LOGIC.md)** — Calendar math, placement, Theory/Lab evaluation formulas, timetable heuristics, syllabus planning, and fee accounting
 - **[Security & Deployment Guide](docs/SECURITY_AND_DEPLOYMENT.md)** — Hardening guidance, Nginx/WebSocket reverse proxy config, PM2 setup, and index checks
 - **[Server Guide](server/README.md)** & **[Client Guide](client/README.md)**

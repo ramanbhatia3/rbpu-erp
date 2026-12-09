@@ -4,6 +4,7 @@ const Department = require('../models/Department')
 const FeeReceipt = require('../models/FeeReceipt')
 const Marks = require('../models/Marks')
 const Notification = require('../models/Notification')
+const StudentReport = require('../models/StudentReport')
 const Subject = require('../models/Subject')
 const User = require('../models/User')
 const { emitToUser } = require('../socket')
@@ -99,7 +100,10 @@ async function listUsers(req, res, next) {
       }
       filter.department = hodDeptId
     } else if (req.query.department) {
-      filter.department = req.query.department
+      const deptDoc = await Department.findById(req.query.department).select('hod').lean()
+      filter.$or = deptDoc?.hod
+        ? [{ department: req.query.department }, { _id: deptDoc.hod }]
+        : [{ department: req.query.department }]
     }
 
     if (req.query.class) {
@@ -155,7 +159,10 @@ async function listTeachers(req, res, next) {
       }
       filter.department = hodDeptId
     } else if (req.query.department) {
-      filter.department = req.query.department
+      const deptDoc = await Department.findById(req.query.department).select('hod').lean()
+      filter.$or = deptDoc?.hod
+        ? [{ department: req.query.department }, { _id: deptDoc.hod }]
+        : [{ department: req.query.department }]
     }
 
     const teachers = await User.find(filter)
@@ -607,10 +614,12 @@ async function assignClassAdvisor(req, res, next) {
 
     const { advisor } = req.body
     if (advisor) {
+      const deptRecord = await Department.findById(classRecord.department).select('hod').lean()
+      const isDeptHodUser = deptRecord?.hod && String(deptRecord.hod) === String(advisor)
       const teacher = await User.findOne({
         _id: advisor,
         role: { $in: FACULTY_ROLES },
-        department: classRecord.department,
+        ...(isDeptHodUser ? {} : { department: classRecord.department }),
         isActive: true,
       })
 
@@ -623,9 +632,21 @@ async function assignClassAdvisor(req, res, next) {
 
     classRecord.advisor = advisor || null
     await classRecord.save()
+
+    if (StudentReport.db?.readyState === 1) {
+      await StudentReport.updateMany(
+        {
+          class: classRecord._id,
+          status: 'raised',
+          currentLevel: 'advisor',
+        },
+        { $set: { advisor: classRecord.advisor } },
+      )
+    }
+
     await classRecord.populate([
       { path: 'department', select: 'name code' },
-      { path: 'advisor', select: 'name email' },
+      { path: 'advisor', select: 'name email role' },
     ])
 
     return res.json({ class: classRecord })

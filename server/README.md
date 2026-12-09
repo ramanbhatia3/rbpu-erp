@@ -1,6 +1,6 @@
 # RBPU Hub API Server
 
-The backend service for RBPU Hub, built with **Node.js**, **Express v5**, **Mongoose v9**, and **Socket.IO v4**. It powers REST endpoints and live WebSocket rooms for 4-role academic operations (`superadmin > hod > teacher > student`), attendance, Theory/Lab evaluation, heuristic timetables, syllabus lecture planning, and fee/receipt verification.
+The backend service for RBPU Hub, built with **Node.js**, **Express v5**, **Mongoose v9**, and **Socket.IO v4**. It powers REST endpoints and live WebSocket rooms for 4-role academic operations (`superadmin > hod > teacher > student`), attendance, Theory/Lab evaluation, heuristic timetables, syllabus lecture planning, fee/receipt verification, and multi-tier student problem reporting.
 
 ---
 
@@ -10,7 +10,7 @@ The backend service for RBPU Hub, built with **Node.js**, **Express v5**, **Mong
 server/
 ├── config/
 │   └── db.js                       # MongoDB connection handler
-├── controllers/                    # 15 domain controllers
+├── controllers/                    # 16 domain controllers
 │   ├── announcementController.js   # Scoped university / dept / class notices + targetRoles
 │   ├── attendanceController.js     # Lecture attendance recording, edits, student history
 │   ├── authController.js           # Login, JWT, profile, password change
@@ -21,6 +21,7 @@ server/
 │   ├── facultyController.js        # Availability preferences & leave/substitute management
 │   ├── marksController.js          # Theory (100) + Lab (50) marks & unified results
 │   ├── notificationController.js   # Persisted user notifications & read state
+│   ├── reportController.js         # Student problem reporting & Advisor -> HOD -> Admin escalation
 │   ├── settingsController.js       # University marks weights, thresholds & term calendar
 │   ├── subjectController.js        # Subjects, credits & Applied Sciences shared groups
 │   ├── syllabusController.js       # PDF/text extraction, approval & lecture progress
@@ -28,7 +29,7 @@ server/
 │   └── userController.js           # Users, CSV import, student profile summary, fees & FeeReceipt review
 ├── middleware/
 │   └── authMiddleware.js           # JWT bearer verification & authorizeRoles guard
-├── models/                         # 18 Mongoose schemas
+├── models/                         # 19 Mongoose schemas
 │   ├── Announcement.js
 │   ├── Attendance.js
 │   ├── Class.js
@@ -39,6 +40,7 @@ server/
 │   ├── Notification.js
 │   ├── Room.js
 │   ├── Settings.js
+│   ├── StudentReport.js
 │   ├── Subject.js
 │   ├── SubjectLecturePlan.js
 │   ├── Syllabus.js
@@ -47,7 +49,7 @@ server/
 │   ├── TimetableConfiguration.js
 │   ├── TimetableVersion.js
 │   └── User.js
-├── routes/                         # 16 route modules + native node tests
+├── routes/                         # 17 route modules + native node unit & E2E tests
 ├── scripts/
 │   ├── backfillStudentFees.js      # Populate student semester fees (~90% paid) & receipts
 │   ├── populateSyllabiAndResetTimetable.js
@@ -99,7 +101,7 @@ Copy-Item .env.example .env
 
 1. **Install dependencies:** `npm install`
 2. **Seed Super Admin:** `npm run seed`
-3. **Run unit tests (`node --test`, 75 specs):** `npm test`
+3. **Run test suite (`node --test`, 77 tests):** `npm test`
 4. **Start dev server:** `npm run dev`
 5. **Start production server:** `npm start`
 
@@ -111,7 +113,8 @@ Copy-Item .env.example .env
 - **Active-Term & Placement Sync (`index.js`, `utils/academicYear.js`):** Aligns academic year to `1 Aug – 31 Jul` and filters active workflows by Odd (`1 Aug – 10 Jan`: Sem 1, 3, 5, 7) vs. Even (`11 Jan – 31 Jul`: Sem 2, 4, 6, 8) terms in IST.
 - **Unified Theory + Lab Grading (`utils/calculations.js`):** Combines 100-mark Theory components and 50-mark Lab components proportionally into overall semester percentage and CGPA (`percentage ÷ 10`).
 - **Fee Concessions, Discounts & Unique Offline Receipts (`models/FeeReceipt.js`, `utils/studentServices.js`):** Enforces Standard (`₹50,000`), No Father (`₹25,000`), and No Parent (`₹10,000`) fee plans with `10%`/`20%` discount support, partial unique receipt indexing across active `FeeReceipt` records, and full student claim / admin verification workflows.
-- **Real-Time Socket.IO Engine (`socket.js`):** Authenticates WebSocket handshakes with JWTs and isolates broadcasts into `user:*`, `role:*`, `department:*`, `class:*`, and `teacher-class:*` rooms.
+- **Real-Time Socket.IO Engine (`socket.js`):** Authenticates WebSocket handshakes with JWTs and isolates broadcasts into `user:*`, `role:*`, `department:*`, `department-hod:*`, `class:*`, `advisor:*`, and `teacher-class:*` rooms.
+- **Multi-Tier Problem Reporting (`controllers/reportController.js`):** Routes student issues from Class Advisor to Department HOD to Super Admin (with auto-routing fallback when an advisor/HOD is unassigned and multi-department HOD governance).
 
 ---
 

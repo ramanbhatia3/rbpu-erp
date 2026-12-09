@@ -122,9 +122,13 @@ function QuickActionGrid({ actions = [] }) {
               <span className={`flex h-8 w-8 items-center justify-center rounded-lg ring-1 ${theme.icon}`}>
                 <DashboardIcon name={action.icon} className="h-4 w-4" />
               </span>
-              <span className="text-xs text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600 dark:text-[#68707f] dark:group-hover:text-blue-400">
-                →
-              </span>
+              {action.badge ? (
+                <Badge color="amber">{action.badge}</Badge>
+              ) : (
+                <span className="text-xs text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600 dark:text-[#68707f] dark:group-hover:text-blue-400">
+                  →
+                </span>
+              )}
             </div>
             <div>
               <p className="text-xs font-bold text-slate-900 sm:text-sm dark:text-[#f1f3f6]">
@@ -504,7 +508,6 @@ function CampusPulseFeeds({
 export {
   AnnouncementsCard,
   CampusPulseFeeds,
-  DashboardIcon,
   EventsCard,
   MetricTile,
   OverviewBarChart,

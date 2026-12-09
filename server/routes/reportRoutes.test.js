@@ -366,13 +366,37 @@ test('Student Problem Reporting workflow & RBAC escalation isolation (Class Advi
     assert.equal(meCreateRes.body.report.status, 'raised')
     assert.equal(meCreateRes.body.report.currentLevel, 'hod')
 
-    // Student1 sees their Raised/Fixed/Cancelled reports accurately in GET /api/reports
+    // Student1 sees their Raised/Fixed/Cancelled reports AND populated Class Advisor info
     const studentList = await requestJson(baseUrl, '/api/reports', { token: signFor(users.student1) })
     assert.equal(studentList.status, 200)
     assert.equal(studentList.body.counts.total, 2)
     assert.equal(studentList.body.counts.fixed, 1)
     assert.equal(studentList.body.counts.cancelled, 1)
+    assert.equal(studentList.body.studentClass?.advisor?.name, 'Jastej Singh')
     assert.ok(sentNotifications.some((n) => n.category === 'report'))
+
+    // 9. Multi-department HOD check: HOD assigned on another dept's report (`hod: cseHod._id`) can act, while meHod gets 403
+    const itDeptId = '507f1f77bcf86cd799439109'
+    const itReport = await StudentReport.create({
+      reportCode: 'RPT-2026-9901',
+      student: users.student2._id,
+      department: itDeptId,
+      class: me5aClassId,
+      title: 'IT Lab compiler version issue',
+      category: 'classroom_facility',
+      priority: 'medium',
+      description: 'Need updated GCC and Node runtime across IT Lab 1 systems.',
+      status: 'raised',
+      currentLevel: 'hod',
+      reachedLevels: ['advisor', 'hod'],
+      hod: users.cseHod._id,
+      timeline: [{ action: 'promoted', level: 'hod', actor: users.cseHod._id, actorName: 'System', actorRole: 'system', note: 'Seeded IT report' }],
+    })
+    const multiHodGet = await requestJson(baseUrl, `/api/reports/${itReport._id}`, { token: signFor(users.cseHod) })
+    assert.equal(multiHodGet.status, 200)
+    assert.equal(multiHodGet.body.report.permissions.canFix, true)
+    const crossMeGet = await requestJson(baseUrl, `/api/reports/${itReport._id}`, { token: signFor(users.meHod) })
+    assert.equal(crossMeGet.status, 403)
   } finally {
     server.close()
     User.findById = originals.userFindById

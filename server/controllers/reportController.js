@@ -36,17 +36,61 @@ function isAssignedAdvisor(user, report, advisorClassIds = []) {
   return Boolean(reportClassId && advisorClassIds.includes(reportClassId))
 }
 
-function isDepartmentHod(user, report) {
+async function getHodDepartmentIds(user) {
+  if (!isHodRole(user?.role)) return []
+  const ids = new Set()
+  const primary = getDeptId(user)
+  if (primary) ids.add(primary)
+  if (mongoose.connection?.readyState === 1 && user?._id) {
+    const headedDepts = await Department.find({ hod: user._id }).distinct('_id')
+    for (const deptId of headedDepts) {
+      const str = getId(deptId)
+      if (str) ids.add(str)
+    }
+  }
+  return [...ids]
+}
+
+function isDepartmentHod(user, report, hodDeptIds = []) {
   if (!isHodRole(user?.role)) return false
-  const hodDeptId = getDeptId(user)
-  return Boolean(hodDeptId && hodDeptId === getId(report.department))
+  const reportDeptId = getId(report.department)
+  const primaryDeptId = getDeptId(user)
+  if (primaryDeptId && primaryDeptId === reportDeptId) return true
+  if (reportDeptId && hodDeptIds.includes(reportDeptId)) return true
+  return Boolean(getId(report.hod) && getId(report.hod) === getId(user?._id))
+}
+
+async function resolveActorScopes(user) {
+  const [advisorClassIds, hodDeptIds] = await Promise.all([
+    user.role === 'teacher' || user.role === 'hod'
+      ? getAdvisorClassIds(user._id)
+      : Promise.resolve([]),
+    isHodRole(user.role)
+      ? getHodDepartmentIds(user)
+      : Promise.resolve([]),
+  ])
+  return { advisorClassIds, hodDeptIds }
+}
+
+function attachPermissions(doc, user, advisorClassIds, hodDeptIds) {
+  const obj = doc.toObject ? doc.toObject() : { ...doc }
+  const open = obj.status === 'raised'
+  const canActHere = open && canActAtCurrentLevel(user, obj, advisorClassIds, hodDeptIds)
+  return {
+    ...obj,
+    permissions: {
+      canPromote: canActHere && obj.currentLevel !== 'admin',
+      canFix: canActHere,
+      canCancel: open && canCancelReport(user, obj, advisorClassIds, hodDeptIds),
+    },
+  }
 }
 
 function hasReachedLevel(report, level) {
   return Array.isArray(report?.reachedLevels) && report.reachedLevels.includes(level)
 }
 
-function canViewReport(user, report, advisorClassIds = []) {
+function canViewReport(user, report, advisorClassIds = [], hodDeptIds = []) {
   const role = user?.role
   if (!role || !report) return false
   if (role === 'student') {
@@ -57,7 +101,7 @@ function canViewReport(user, report, advisorClassIds = []) {
   }
   if (role === 'hod') {
     return (
-      (isDepartmentHod(user, report) && hasReachedLevel(report, 'hod')) ||
+      (isDepartmentHod(user, report, hodDeptIds) && hasReachedLevel(report, 'hod')) ||
       (isAssignedAdvisor(user, report, advisorClassIds) && hasReachedLevel(report, 'advisor'))
     )
   }
@@ -67,13 +111,13 @@ function canViewReport(user, report, advisorClassIds = []) {
   return false
 }
 
-function canActAtCurrentLevel(user, report, advisorClassIds = []) {
+function canActAtCurrentLevel(user, report, advisorClassIds = [], hodDeptIds = []) {
   const level = report?.currentLevel
   if (level === 'advisor') {
     return isAssignedAdvisor(user, report, advisorClassIds)
   }
   if (level === 'hod') {
-    return isDepartmentHod(user, report)
+    return isDepartmentHod(user, report, hodDeptIds)
   }
   if (level === 'admin') {
     return isAdminRole(user?.role)
@@ -81,11 +125,11 @@ function canActAtCurrentLevel(user, report, advisorClassIds = []) {
   return false
 }
 
-function canCancelReport(user, report, advisorClassIds = []) {
+function canCancelReport(user, report, advisorClassIds = [], hodDeptIds = []) {
   if (isStudentRole(user?.role)) {
     return getId(report.student) === getId(user._id)
   }
-  return canActAtCurrentLevel(user, report, advisorClassIds)
+  return canActAtCurrentLevel(user, report, advisorClassIds, hodDeptIds)
 }
 
 function populateReportQuery(query) {
@@ -282,11 +326,23 @@ async function listReports(req, res, next) {
     const userId = getId(req.user._id)
     let advisorClassIds = []
     let advisedClasses = []
+    let hodDeptIds = []
+    let studentClass = null
 
     const scopeClauses = []
 
     if (role === 'student') {
       scopeClauses.push({ student: req.user._id })
+      if (req.user.class) {
+        studentClass = await Class.findById(req.user.class)
+          .populate('advisor', 'name email role')
+          .populate({
+            path: 'department',
+            select: 'name code hod',
+            populate: { path: 'hod', select: 'name email role' },
+          })
+          .lean()
+      }
     } else if (role === 'teacher') {
       advisedClasses = await Class.find({ advisor: req.user._id })
         .select('name semester section department')
@@ -301,11 +357,11 @@ async function listReports(req, res, next) {
         ],
       })
     } else if (role === 'hod') {
-      const hodDeptId = getDeptId(req.user)
-      if (!hodDeptId) {
+      hodDeptIds = await getHodDepartmentIds(req.user)
+      if (hodDeptIds.length === 0) {
         return res.status(403).json({ message: 'Your HOD account is not assigned to a department.' })
       }
-      if (req.query.department && String(req.query.department) !== hodDeptId) {
+      if (req.query.department && !hodDeptIds.includes(String(req.query.department))) {
         return res.status(403).json({ message: 'You can only view problem reports in your department.' })
       }
       advisedClasses = await Class.find({ advisor: req.user._id })
@@ -315,7 +371,15 @@ async function listReports(req, res, next) {
       advisorClassIds = advisedClasses.map((cls) => getId(cls._id))
       scopeClauses.push({
         $or: [
-          { department: hodDeptId, reachedLevels: 'hod' },
+          {
+            reachedLevels: 'hod',
+            $or: [
+              ...(hodDeptIds.length === 1
+                ? [{ department: hodDeptIds[0] }]
+                : [{ department: { $in: hodDeptIds } }]),
+              { hod: req.user._id },
+            ],
+          },
           {
             reachedLevels: 'advisor',
             $or: [
@@ -351,7 +415,7 @@ async function listReports(req, res, next) {
     const [reports, scopedAll] = await Promise.all([
       populateReportQuery(StudentReport.find(queryFilter).sort({ createdAt: -1 })),
       StudentReport.find(baseScope)
-        .select('status currentLevel advisor class department student')
+        .select('status currentLevel advisor hod class department student')
         .lean(),
     ])
 
@@ -371,30 +435,19 @@ async function listReports(req, res, next) {
       if (item.status === 'raised') {
         if (role === 'student' && getId(item.student) === userId) {
           counts.pendingAction += 1
-        } else if (canActAtCurrentLevel(req.user, item, advisorClassIds)) {
+        } else if (canActAtCurrentLevel(req.user, item, advisorClassIds, hodDeptIds)) {
           counts.pendingAction += 1
         }
       }
     }
 
-    const enriched = reports.map((doc) => {
-      const obj = doc.toObject ? doc.toObject() : { ...doc }
-      const open = obj.status === 'raised'
-      const canActHere = open && canActAtCurrentLevel(req.user, obj, advisorClassIds)
-      return {
-        ...obj,
-        permissions: {
-          canPromote: canActHere && obj.currentLevel !== 'admin',
-          canFix: canActHere,
-          canCancel: open && canCancelReport(req.user, obj, advisorClassIds),
-        },
-      }
-    })
+    const enriched = reports.map((doc) => attachPermissions(doc, req.user, advisorClassIds, hodDeptIds))
 
     return res.json({
       reports: enriched,
       counts,
       advisedClasses,
+      ...(studentClass ? { studentClass } : {}),
     })
   } catch (error) {
     return next(error)
@@ -412,25 +465,13 @@ async function getReportById(req, res, next) {
       return res.status(404).json({ message: 'Student report not found.' })
     }
 
-    const advisorClassIds =
-      req.user.role === 'teacher' || req.user.role === 'hod'
-        ? await getAdvisorClassIds(req.user._id)
-        : []
+    const { advisorClassIds, hodDeptIds } = await resolveActorScopes(req.user)
 
-    if (!canViewReport(req.user, report, advisorClassIds)) {
+    if (!canViewReport(req.user, report, advisorClassIds, hodDeptIds)) {
       return res.status(403).json({ message: 'You do not have permission to view this report.' })
     }
 
-    const obj = report.toObject ? report.toObject() : { ...report }
-    const open = obj.status === 'raised'
-    const canActHere = open && canActAtCurrentLevel(req.user, obj, advisorClassIds)
-    obj.permissions = {
-      canPromote: canActHere && obj.currentLevel !== 'admin',
-      canFix: canActHere,
-      canCancel: open && canCancelReport(req.user, obj, advisorClassIds),
-    }
-
-    return res.json({ report: obj })
+    return res.json({ report: attachPermissions(report, req.user, advisorClassIds, hodDeptIds) })
   } catch (error) {
     return next(error)
   }
@@ -447,12 +488,9 @@ async function promoteReport(req, res, next) {
       return res.status(404).json({ message: 'Student report not found.' })
     }
 
-    const advisorClassIds =
-      req.user.role === 'teacher' || req.user.role === 'hod'
-        ? await getAdvisorClassIds(req.user._id)
-        : []
+    const { advisorClassIds, hodDeptIds } = await resolveActorScopes(req.user)
 
-    if (!canActAtCurrentLevel(req.user, report, advisorClassIds)) {
+    if (!canActAtCurrentLevel(req.user, report, advisorClassIds, hodDeptIds)) {
       return res.status(403).json({
         message: `Only the assigned ${getLevelLabel(report.currentLevel)} can promote this report.`,
       })
@@ -596,12 +634,9 @@ async function fixReport(req, res, next) {
       return res.status(404).json({ message: 'Student report not found.' })
     }
 
-    const advisorClassIds =
-      req.user.role === 'teacher' || req.user.role === 'hod'
-        ? await getAdvisorClassIds(req.user._id)
-        : []
+    const { advisorClassIds, hodDeptIds } = await resolveActorScopes(req.user)
 
-    if (!canActAtCurrentLevel(req.user, report, advisorClassIds)) {
+    if (!canActAtCurrentLevel(req.user, report, advisorClassIds, hodDeptIds)) {
       return res.status(403).json({
         message: `Only the assigned ${getLevelLabel(report.currentLevel)} can mark this report as fixed.`,
       })
@@ -661,12 +696,9 @@ async function cancelReport(req, res, next) {
       return res.status(404).json({ message: 'Student report not found.' })
     }
 
-    const advisorClassIds =
-      req.user.role === 'teacher' || req.user.role === 'hod'
-        ? await getAdvisorClassIds(req.user._id)
-        : []
+    const { advisorClassIds, hodDeptIds } = await resolveActorScopes(req.user)
 
-    if (!canCancelReport(req.user, report, advisorClassIds)) {
+    if (!canCancelReport(req.user, report, advisorClassIds, hodDeptIds)) {
       return res.status(403).json({
         message: 'You do not have permission to cancel this report at its current stage.',
       })

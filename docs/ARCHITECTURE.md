@@ -8,7 +8,7 @@ RBPU Hub is an enterprise university management portal architected as a decouple
 
 1. **Presentation Layer (Client):** React 19 SPA compiled by Vite 8, styled with Tailwind CSS v4 (light & dark themes), animated with `motion/react`, and kept synchronized over WebSockets (`socket.io-client`).
 2. **Application & Real-Time Layer (Server):** Express v5 REST API paired with Socket.IO v4 (`server/socket.js`), JWT stateless auth, 4-role RBAC middleware, `express-validator` validation, Multer uploads (CSV & Syllabus PDFs), and modular academic engines.
-3. **Persistence Layer (MongoDB):** 18 Mongoose v9 schemas enforcing uniqueness and referential integrity at both database index and controller levels.
+3. **Persistence Layer (MongoDB):** 19 Mongoose v9 schemas enforcing uniqueness and referential integrity at both database index and controller levels.
 
 ```mermaid
 flowchart TB
@@ -24,7 +24,7 @@ flowchart TB
 
     subgraph APILayer["Backend API and Realtime Layer"]
         Middleware["JWT protect and authorizeRoles RBAC"]
-        Controllers["15 Domain Controllers"]
+        Controllers["16 Domain Controllers"]
         Engines["Calendar, Marks, Fees and Scheduler Engines"]
         Realtime["Socket.IO Room Dispatcher"]
         Middleware --> Controllers
@@ -36,7 +36,7 @@ flowchart TB
         CoreDB[("Users, Departments, Classes, Subjects")]
         AcademicDB[("Attendance, Marks, Syllabus, LecturePlans")]
         ScheduleDB[("Timetable, Config, Versions, Rooms, Leaves")]
-        FinanceDB[("FeeReceipts, Announcements, Events, Notifications, Settings")]
+        FinanceDB[("FeeReceipts, Reports, Announcements, Events, Notifications, Settings")]
     end
 
     Axios -->|HTTPS JSON and Bearer JWT| Middleware
@@ -68,6 +68,7 @@ erDiagram
     User ||--o{ Marks : "scored and entered"
     User ||--o{ FeeReceipt : "student and verifier"
     User ||--o{ TeacherLeave : "leave and substitute"
+    User ||--o{ StudentReport : "raises and resolves"
     User ||--o{ Notification : "receives"
 
     Subject ||--o{ Syllabus : "units and topics"
@@ -76,11 +77,12 @@ erDiagram
     Room ||--o{ Timetable : "assigned to"
 ```
 
-### All 18 Database Collections
+### All 19 Database Collections
 | Collection | Purpose | Key Indexes & Notes |
 | :--- | :--- | :--- |
 | **User** | Superadmin, HOD, Teacher, and Student accounts + `studentServices` (feeCategory, feeDiscountPercent, hostel, transport, `semesterFees`) | Unique `email`; `select: false` password; placement sync |
 | **FeeReceipt** | Offline fee submission receipts & student receipt claim/complaint requests | Partial unique `{ receiptNo: 1 }` (`status` in `pending`, `approved`) |
+| **StudentReport** | Student problems with `advisor -> hod -> admin` escalation (`raised`, `fixed`, `cancelled`), priority & timeline audit log | Unique `reportCode`; indexed on `student`, `department`, `class`, `status`, `currentLevel` |
 | **Department** | Departments (`AS`, `CSE`, `IT`, `ME`, `CE`) & HOD reference | Unique uppercase `code` |
 | **Class** | Semester cohorts (1–8), section & academic year | Compound lookup & `advisor` ref |
 | **Subject** | Curriculum courses (`Theory` / `Lab`, `credits`, `weeklyPeriods`, `roomType`) | `sharedGroupId` for AS foundation courses |
@@ -123,6 +125,7 @@ flowchart LR
 | **Syllabus & Lecture Progress** | Approve & Manage | Dept Read + Complete Own | Complete Assigned | Read Class Syllabus |
 | **Timetables & Faculty Leaves** | Generate, Publish, Leave Approval | Dept Read + Submit Own Leave | View Personal + Submit Leave | View Published Class Timetable |
 | **Announcements** | Any Scope / Role Preset | Own Dept / Classes (`teacher`, `student`) | Assigned / Advised Classes (`student`) | Read Scoped Only |
+| **Problem Reports** | Fix / Cancel Any Reached Admin | Fix / Cancel / Promote to Admin (Headed Dept) | Fix / Cancel / Promote to HOD (Advised Class) | Raise, View & Cancel Own Open Report |
 
 ---
 
@@ -131,5 +134,5 @@ flowchart LR
 Upon connecting with a valid Bearer JWT, each Socket.IO client is placed automatically into server-verified isolation rooms:
 - `user:<id>` — Personal notifications (`notification:new`, `notification:read`) & account updates
 - `role:<role>` — Role-level updates (`role:superadmin`, `role:hod`, `role:teacher`, `role:student`)
-- `department:<deptId>`, `department-teacher:<deptId>`, `department-hod:<deptId>` — Department announcements
-- `class:<classId>`, `teacher-class:<classId>` — Class announcements & live draft/published timetable updates (`timetable:updated`)
+- `department:<deptId>`, `department-teacher:<deptId>`, `department-hod:<deptId>` — Department announcements and HOD report updates
+- `class:<classId>`, `teacher-class:<classId>`, `advisor:<id>` — Class announcements, live timetable updates (`timetable:updated`), and report updates (`report:updated`)

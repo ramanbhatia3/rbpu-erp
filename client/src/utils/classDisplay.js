@@ -26,10 +26,6 @@ function getActiveTermSemesters(dateOrTerm = new Date()) {
   return term === 'even' ? [2, 4, 6, 8] : [1, 3, 5, 7]
 }
 
-function isSemesterInActiveTerm(semester, dateOrTerm = new Date()) {
-  return getActiveTermSemesters(dateOrTerm).includes(Number(semester))
-}
-
 function getSemesterLabel(semester) {
   const value = Number(semester)
   if (!Number.isInteger(value) || value < 1) return `Semester ${semester}`
@@ -66,6 +62,5 @@ export {
   getActiveSemesterTerm,
   getActiveTermSemesters,
   getSemesterTerm,
-  isSemesterInActiveTerm,
   sortClassesBySemester,
 }

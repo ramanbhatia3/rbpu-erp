@@ -73,7 +73,7 @@ Return role-tailored ERP overview metrics, active Academic Year (`1 Aug–31 Jul
 | `PATCH` | `/api/users/:id/password` | `superadmin` | Admin password reset |
 | `PATCH` | `/api/users/:id/remove-from-class` | `superadmin` | Unassign student from class (`removedFromClassAt`) |
 | `POST` | `/api/users/students/upload` | `superadmin` | Bulk onboard up to 500 students from `.csv` |
-| `PUT` | `/api/users/classes/:classId/advisor` | `superadmin` | Assign/clear department faculty Class Advisor (Incharge) |
+| `PUT` | `/api/users/classes/:classId/advisor` | `superadmin` | Assign/clear department faculty or HOD as Class Advisor (Incharge), syncing open `advisor`-stage student reports |
 
 ### Fees, Concessions & Receipt Endpoints
 - **`GET /api/users/me/services` (`student`):** Returns 8-semester fee ledger (Standard `₹50,000`, No Father `₹25,000`, No Parent `₹10,000`, `0%`/`10%`/`20%` discount, Hostel `₹20,000`, Transport `₹15,000`, Exam `₹1,500`), active semester progress, hostel/room, and student's `receipts`.
@@ -143,3 +143,16 @@ Return role-tailored ERP overview metrics, active Academic Year (`1 Aug–31 Jul
 - **`GET / PUT / POST / DELETE /api/events`**: Event & holiday calendar (`superadmin` / scoped `hod` / `teacher` management, student read).
 - **`GET /api/notifications`, `PATCH /read-all`, `PATCH /:id/read`**: Personal persisted notifications synced in real time with `NotificationBell`.
 - **`GET / PUT /api/settings`**: University passing percentage, attendance threshold, Theory marks components, default weekly Theory (`4`) / Lab (`2`) lectures, and current Odd/Even term settings.
+
+---
+
+## 10. Student Problem Reporting & Escalation (`/api/reports`)
+
+| Method | Path | Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/reports` | All signed-in roles | List reports scoped by role (`student` own + populated `studentClass`; `teacher` advised classes; `hod` advised classes + headed departments; `superadmin` reports reaching `admin`), plus counts & action permissions |
+| `POST` | `/api/reports` | `student` | Raise a problem (`title`, `category`, `priority`, `description`); routes first to assigned Class Advisor, or auto-routes to HOD / Admin if unassigned |
+| `GET` | `/api/reports/:id` | Scoped signed-in roles | Retrieve full report audit `timeline` and current role `permissions` (`canPromote`, `canFix`, `canCancel`) |
+| `PATCH` | `/api/reports/:id/promote` | `teacher`, `hod` | Promote an open (`raised`) report from `advisor` to `hod` (or `admin` if no active HOD), or from `hod` to `admin`, with optional `note` |
+| `PATCH` | `/api/reports/:id/fix` | `teacher`, `hod`, `superadmin` | Mark an open report `fixed` at its current escalation level with resolution remark |
+| `PATCH` | `/api/reports/:id/cancel` | `student`, `teacher`, `hod`, `superadmin` | Cancel an open report (`student` own report; Advisor/HOD/Admin when authorized at current stage) |

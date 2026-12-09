@@ -142,3 +142,22 @@ $$\text{Computed Academic Fee} = \text{round}\big(\text{Base}(\text{feeCategory}
   - Enforces teacher availability & `maxConsecutivePeriods`, exact room matching across **8 canonical room types** (`server/utils/roomTypes.js`), consecutive lab blocks that never cross lunch/breaks, balanced daily loads, optional `LIBRARY` internal gap filling, and **draft / published** publishing with diff/restore snapshots (`TimetableVersion`).
 - **Syllabus Lecture Planner (`server/utils/syllabusPlanner.js`):**
   - Parses compressed `.pdf`, `.txt`, `.md`, or `.csv` syllabi into structured units/topics and allocates monthly lecture targets proportionally across working days excluding holiday events (`4/wk` Theory, `2/wk` Practical defaults).
+
+---
+
+## 7. Multi-Tier Student Problem Reporting & Escalation
+
+Managed by `server/models/StudentReport.js` and `server/controllers/reportController.js`:
+
+1. **Three-Tier Routing (`advisor` → `hod` → `admin`):**
+   - When a student submits a problem (`status: 'raised'`), the system inspects their `Class.advisor` and `Department.hod`.
+   - If the class has an active Class Advisor, the report starts at `currentLevel = 'advisor'`.
+   - If no active advisor exists, it auto-routes to `hod` (or directly to `admin` if no active HOD is appointed), logging a `System` audit entry.
+2. **Escalation, Resolution & Cancellation:**
+   - Only the authorized actor at `currentLevel` can `promote` or `fix` the report.
+   - `promote` moves `advisor -> hod` (or `admin` when no active HOD) and `hod -> admin`, appending the promoted stage to `reachedLevels` so each tier retains audit visibility.
+   - `fix` transitions `status` to `'fixed'` with `resolvedBy`, `resolvedAt`, and `resolutionNote`.
+   - `cancel` transitions open (`'raised'`) reports to `'cancelled'` by the owning student or authorized reviewer at the active tier.
+3. **Advisor Sync & Multi-Department HOD Governance:**
+   - Assigning a new Class Advisor via `PUT /api/users/classes/:classId/advisor` synchronizes existing open `advisor`-stage reports on that class.
+   - An HOD appointed across multiple departments (`Department.hod`) can view and act on reports across all headed departments while cross-department HOD access remains denied (`403`).

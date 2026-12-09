@@ -108,7 +108,6 @@ export {
   feeDiscountOptions,
   feeTypes,
   formatCurrency,
-  getAcademicBaseFee,
   getComputedAcademicFee,
   getFeePlanLabel,
   getHostelLabel,

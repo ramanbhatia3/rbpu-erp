@@ -32,7 +32,6 @@ client/
 │   │   │   ├── Input.jsx
 │   │   │   ├── Loader.jsx
 │   │   │   ├── Modal.jsx
-│   │   │   ├── Pagination.jsx
 │   │   │   ├── Select.jsx
 │   │   │   ├── StatCard.jsx
 │   │   │   └── Table.jsx
@@ -46,6 +45,7 @@ client/
 │   │   └── useSocket.js
 │   ├── hooks/
 │   │   ├── useLiveDateTimeLabel.js # Real-time IST date & clock hook
+│   │   ├── useReportCounts.js      # Live open student-report badge counts & Socket.IO sync
 │   │   └── useSocketEvent.js       # Subscribes UI views cleanly to WebSocket events
 │   ├── pages/                      # Workspace pages & role dashboards
 │   │   ├── dashboards/
@@ -61,6 +61,7 @@ client/
 │   │   ├── EventsPage.jsx
 │   │   ├── FeesHostelPage.jsx
 │   │   ├── LoginPage.jsx
+│   │   ├── ReportsPage.jsx         # Multi-tier problem reporting & escalation workspace
 │   │   ├── SettingsPage.jsx
 │   │   ├── StudentAttendancePage.jsx
 │   │   ├── StudentMarksPage.jsx
@@ -79,7 +80,6 @@ client/
 │   ├── utils/
 │   │   ├── classDisplay.js         # Active Odd/Even term & cohort display formatters
 │   │   ├── dashboardPath.js        # Role-aware dashboard path helpers
-│   │   ├── roles.js                # Client role hierarchy helpers
 │   │   ├── roomTypes.js            # Canonical 8 university room types
 │   │   └── studentServices.js      # Fee plans, discounts, currency & hostel formatters
 │   ├── App.jsx                     # Root router & motion config
@@ -135,16 +135,17 @@ Run inside `client/`:
 - **Classes & Subjects (`ClassesPage`, `SubjectsPage`):** Odd/Even term-filtered class table displaying Class, Section, Sem, Class Advisor (Incharge), and Edit/Delete actions.
 - **Fees & Hostel (`FeesHostelPage`):** Fee structure KPIs, paginated student management modal (`Standard ₹50,000`, `No Father ₹25,000`, `No Parent ₹10,000`, `10%`/`20%` discount, Hostel, Transport, offline receipt assignment), and **Offline Receipts & Student Claims** verification queue.
 - **Timetables, Syllabus & Settings (`TimetablePage`, `SyllabusPage`, `SettingsPage`):** PDF syllabus parsing & monthly planning, RBPU period timeline/room availability/leave substitutions, version history diff & restore, and active term configuration.
+- **Escalated Problem Reports (`ReportsPage`):** Resolve or cancel escalated student issues promoted by Advisors/HODs with live quick-action count badges.
 
 ### HOD Workspace (`/dashboard/hod/*`)
-- **Department Governance Overview (`HodDashboard`):** Own-department faculty workload, class syllabus completion, published timetable status, low-attendance alerts, and personal teaching schedule.
-- **Read-Only Directory & Academics:** Read-only `TeacherUsersPage`, `StudentUsersPage` (with `View Profile`), `ClassesPage`, `SubjectsPage`, plus Attendance, Marks, Timetable, Syllabus tracking, and department/class announcements.
+- **Department Governance Overview (`HodDashboard`):** Own-department faculty workload, class syllabus completion, published timetable status, low-attendance alerts, open report counts, and personal teaching schedule.
+- **Read-Only Directory, Academics & Reports (`ReportsPage`):** Read-only `TeacherUsersPage`, `StudentUsersPage` (with `View Profile`), `ClassesPage`, `SubjectsPage`, plus Attendance, Marks, Timetable, Syllabus tracking, department/class announcements, and HOD-level report resolution/promotion to Admin.
 
 ### Teacher Workspace (`/dashboard/teacher/*`)
-- **Teaching Hub (`TeacherDashboard`):** Today's scheduled periods, taught subjects, advised-class badges, and syllabus pacing alerts.
-- **Marks, Attendance & Syllabus:** Interactive component marks grid for Theory (`100`) & Lab (`50`) subjects, lecture attendance logging, unit/topic completion, and class-scoped announcements.
+- **Teaching Hub (`TeacherDashboard`):** Today's scheduled periods, taught subjects, advised-class badges, open Class Advisor report counts, and syllabus pacing alerts.
+- **Marks, Attendance, Syllabus & Advisor Reports (`ReportsPage`):** Interactive component marks grid for Theory (`100`) & Lab (`50`) subjects, lecture attendance logging, unit/topic completion, class-scoped announcements, and first-line `Fix` / `Cancel` / `Promote to HOD` actions for advised classes.
 
 ### Student Workspace (`/dashboard/student/*`)
 - **Dashboard & Profile (`StudentDashboard`, `StudentProfileCard`):** Matriculation progress, current semester, digital ID card, and editable personal/guardian/school profile.
 - **Semester Results (`StudentMarksPage`):** Course/batch header, `Semester N` tabs, unified obtained/total marks, `CGPA = percentage ÷ 10`, earned credits box, and compact Subject/Type/Credits/Internal/External/Total/Grade/Remarks table.
-- **My Fees & My Hostel (`StudentServicePage`):** Assigned fee plan/discount card, due-till-current-semester KPIs, Semester 1–8 ledger, offline receipt & fee complaint submission modal, and printable verified receipt slips.
+- **My Fees, Hostel & Problem Reports (`StudentServicePage`, `ReportsPage`):** Assigned fee plan/discount card, due-till-current-semester KPIs, Semester 1–8 ledger, offline receipt & fee complaint submission modal, printable verified receipt slips, and a live escalation tracker showing `Raised`, `Fixed`, or `Cancelled` status across `Advisor -> HOD -> Admin`.

@@ -9,7 +9,7 @@ This guide outlines authentication controls, RBAC isolation, production hardenin
 - **Password Hashing:** `bcryptjs` with work factor `12` (`User.js` pre-save hook); plaintext inputs capped at `72` bytes to prevent bcrypt truncation/DoS (`authRoutes.js` & `userRoutes.js`).
 - **Sensitive Field Exclusion:** `User.password` uses `select: false` and is stripped in `toJSON`.
 - **Stateless JWT Verification:** Bearer tokens signed with HMAC (`expiresIn: '7d'`), verified on both HTTP routes (`authMiddleware.js`) and WebSocket handshakes (`socket.js`). Suspended users (`isActive: false`) are blocked immediately on next request/handshake.
-- **4-Role Priority & Resource Isolation:** Enforces `superadmin > hod > teacher > student` across Express routes (`authorizeRoles`) and controller-level own-department / class-advisor / subject-teacher ownership checks (preventing cross-department HOD access, unauthorized announcement targeting, or cross-student marks/profile viewing).
+- **4-Role Priority & Resource Isolation:** Enforces `superadmin > hod > teacher > student` across Express routes (`authorizeRoles`) and controller-level own-department / class-advisor / subject-teacher ownership checks, verified by E2E negative isolation suites (`securityIsolation.e2e.test.js`, `reportRoutes.test.js`) covering unauthenticated `401` and cross-role/cross-department `403` denials across marks, attendance, faculty, subjects, timetable, rooms, events, and student problem reports.
 - **Input Validation & File Limits:** All routes enforce `express-validator` sanitization/regex escaping (`escapeSearchRegex`), Multer limits CSV imports to `1 MB` and syllabus PDFs to `5 MB` (`memoryStorage`), and `FeeReceipt` validates format + database-level uniqueness.
 
 ---
@@ -162,4 +162,6 @@ server {
      }
    )
    db.notifications.createIndex({ recipient: 1, isRead: 1, createdAt: -1 })
+   db.studentreports.createIndex({ reportCode: 1 }, { unique: true })
+   db.studentreports.createIndex({ department: 1, status: 1, currentLevel: 1 })
    ```

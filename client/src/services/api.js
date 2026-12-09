@@ -52,8 +52,4 @@ api.interceptors.response.use(
   },
 )
 
-export function getHealth(signal) {
-  return api.get('/health', { signal })
-}
-
 export default api

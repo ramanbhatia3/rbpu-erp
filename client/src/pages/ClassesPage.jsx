@@ -34,6 +34,7 @@ function ClassesPage() {
   const [departments, setDepartments] = useState([])
   const [classes, setClasses] = useState([])
   const [departmentTeachers, setDepartmentTeachers] = useState([])
+  const [loadedTeacherDept, setLoadedTeacherDept] = useState('')
   const [departmentId, setDepartmentId] = useState(
     () => canManage ? user.department || '' : '',
   )
@@ -100,18 +101,27 @@ function ClassesPage() {
       return undefined
     }
 
-    api.get('/users/teachers', { params: { department: form.department } })
+    const targetDept = form.department
+    api.get('/users/teachers', { params: { department: targetDept } })
       .then((response) => {
-        if (active) setDepartmentTeachers(response.data.teachers || [])
+        if (active) {
+          setDepartmentTeachers(response.data.teachers || [])
+          setLoadedTeacherDept(targetDept)
+        }
       })
       .catch(() => {
-        if (active) setDepartmentTeachers([])
+        if (active) {
+          setDepartmentTeachers([])
+          setLoadedTeacherDept(targetDept)
+        }
       })
 
     return () => {
       active = false
     }
   }, [modalOpen, canManage, form.department])
+
+  const loadingTeachers = Boolean(modalOpen && canManage && form.department && loadedTeacherDept !== form.department)
 
   const filteredClasses = useMemo(() => {
     const value = search.trim().toLowerCase()
@@ -310,7 +320,7 @@ function ClassesPage() {
           <div className="text-sm text-slate-600 dark:text-[#b5bcc9]">
             Assigned classes
             <p className="mt-2 font-semibold text-slate-900 dark:text-[#f1f3f6]">
-              All departments
+              {user.role === 'hod' ? 'Department classes' : 'Classes you advise or teach'}
             </p>
           </div>
         )}
@@ -392,9 +402,16 @@ function ClassesPage() {
             name="advisor"
             value={form.advisor}
             onChange={updateForm}
-            disabled={!form.department}
+            disabled={!form.department || loadingTeachers}
             options={[
-              { value: '', label: form.department ? 'No advisor assigned' : 'Select department first' },
+              {
+                value: '',
+                label: !form.department
+                  ? 'Select department first'
+                  : loadingTeachers
+                    ? 'Loading department faculty...'
+                    : 'No advisor assigned',
+              },
               ...departmentTeachers.map((teacher) => ({
                 value: teacher._id,
                 label: `${teacher.name}${teacher.role === 'hod' ? ' (HOD)' : ''}`,

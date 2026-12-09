@@ -170,7 +170,7 @@ async function extractSyllabus(req, res, next) {
   }
 }
 
-async function calculateLectureRequirements(req, res, next) {
+async function calculateLectureRequirements(req, res) {
   try {
     const { classId, requiredHours, minimumLectures, semesterStartDate, semesterEndDate } = req.body
     const context = await loadClassContext(classId)
@@ -623,7 +623,7 @@ async function getSyllabusProgress(req, res, next) {
   }
 }
 
-async function updateLecturePlan(req, res, next) {
+async function updateLecturePlan(req, res) {
   try {
     if (!mongoose.isValidObjectId(req.params.planId)) {
       return res.status(400).json({ message: 'Lecture plan ID is invalid.' })

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import api from '../../services/api'
 import useLiveDateTimeLabel from '../../hooks/useLiveDateTimeLabel'
+import useReportCounts from '../../hooks/useReportCounts'
 import useSocketEvent from '../../hooks/useSocketEvent'
 import Badge from '../../components/ui/Badge'
 import Card from '../../components/ui/Card'
@@ -47,6 +48,25 @@ function SuperAdminDashboard({ user }) {
   const [chartMode, setChartMode] = useState('academic')
   const [deptSearch, setDeptSearch] = useState('')
   const liveDateTime = useLiveDateTimeLabel()
+  const reportCounts = useReportCounts()
+
+  const quickActions = useMemo(
+    () =>
+      adminQuickActions.map((item) =>
+        item.to === '/dashboard/superadmin/reports'
+          ? {
+              ...item,
+              hint: reportCounts.pendingAction > 0
+                ? `${reportCounts.pendingAction} awaiting Admin`
+                : reportCounts.total > 0
+                  ? `${reportCounts.total} escalated reports`
+                  : item.hint,
+              ...(reportCounts.pendingAction > 0 ? { badge: `${reportCounts.pendingAction} open` } : {}),
+            }
+          : item,
+      ),
+    [reportCounts.pendingAction, reportCounts.total],
+  )
 
   useEffect(() => {
     let active = true
@@ -206,7 +226,7 @@ function SuperAdminDashboard({ user }) {
             <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-[#8a919e]">
               Quick Administration Actions
             </h2>
-            <QuickActionGrid actions={adminQuickActions} />
+            <QuickActionGrid actions={quickActions} />
           </section>
 
           <div className="grid gap-5 xl:grid-cols-12">

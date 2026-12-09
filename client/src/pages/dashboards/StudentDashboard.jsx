@@ -4,6 +4,7 @@ import api from '../../services/api'
 import StudentIdCard from '../../components/dashboard/StudentIdCard'
 import StudentProfileCard from '../../components/dashboard/StudentProfileCard'
 import DashboardWelcome from '../../components/dashboard/DashboardWelcome'
+import useReportCounts from '../../hooks/useReportCounts'
 
 function getErrorMessage(error) {
   return error.response?.data?.message || 'Class details are unavailable.'
@@ -11,6 +12,7 @@ function getErrorMessage(error) {
 
 function StudentDashboard({ user }) {
   const classId = typeof user.class === 'string' ? user.class : user.class?._id
+  const reportCounts = useReportCounts()
   const [classDetails, setClassDetails] = useState({
     classRecord: typeof user.class === 'object' ? user.class : null,
     error: '',
@@ -64,9 +66,14 @@ function StudentDashboard({ user }) {
         </Link>
         <Link
           to="/dashboard/student/reports"
-          className="inline-flex min-h-10 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
         >
-          Report a Problem
+          <span>Report a Problem</span>
+          {reportCounts.total > 0 && (
+            <span className="rounded-full bg-amber-600/15 px-2 py-0.5 text-xs font-bold text-amber-900 dark:bg-amber-400/20 dark:text-amber-100">
+              {reportCounts.raised > 0 ? `${reportCounts.raised} raised` : `${reportCounts.total} total`}
+            </span>
+          )}
         </Link>
       </div>
 
